@@ -10,6 +10,7 @@
 #   STRATEGY=balanced ./serve.sh        plain decode
 #   MEM_FRACTION=0.7 ./serve.sh         more KV than the recipe's 0.45
 #   DRAFT_TOKENS=12 ./serve.sh          a draft-token sweep point
+#   PROFILE=1 ./serve.sh                profiler on, for ../bench/profile_decode.py
 #   EXTRA_ARGS='--max-running-requests 8' ./serve.sh
 #
 # Then, as for the SGLang profiles (same port, bench/ unchanged):
@@ -86,6 +87,17 @@ if [ "$STRATEGY" = dspark ]; then
     SGLANG_OPT_DSV41_DSPARK_SKIP_PREFILLED_INPUTS=1
   )
 fi
+# REASONING_EFFORT as a number (SGLang's env takes only numbers).
+effort_number() {
+  case "$1" in
+    none) echo 0.0 ;; minimal) echo 0.1 ;; low) echo 0.2 ;; medium) echo 0.7 ;;
+    high) echo 0.9 ;; xhigh|max) echo 0.99 ;;
+    *) [[ "$1" =~ ^0(\.[0-9]+)?$ ]] || { echo "REASONING_EFFORT must be a name or a number in [0, 0.99], not '$1'" >&2; exit 2; }
+       echo "$1" ;;
+  esac
+}
+if [ -n "$REASONING_EFFORT" ]; then effort_number "$REASONING_EFFORT" >/dev/null || exit 2; fi
+[ -n "$REASONING_EFFORT" ] && envs+=(SGLANG_INKLING_DEFAULT_REASONING_EFFORT="$(effort_number "$REASONING_EFFORT")")
 # EXTRA_ENV replaces a value above of the same name instead of adding a second
 # one: docker passes both, and Python's os.environ keeps the first.
 # shellcheck disable=SC2206  # EXTRA_ENV is a NAME=value list, split on purpose
@@ -106,16 +118,23 @@ docker_args=(
   -v "$CACHE_DIR/cache:/root/.cache"
   -v "$CACHE_DIR/triton:/root/.triton"
 )
-if [ "$STRATEGY" = dflash2 ]; then
-  # The draft read-only beside the model, and the patch applied in the
-  # container (its changes go with it, --rm) before sglang starts.
-  docker_args+=(
-    -v "$DRAFT_DIR:$DRAFT_DIR:ro"
-    -v "$INKLING_ROOT/patches:/gb10-patches:ro"
-    --entrypoint bash
-  )
+# Patches applied in the container (their changes go with it, --rm) before
+# sglang starts: the DFlash2 compatibility patch, the thinking switch.
+patches=()
+[ "$STRATEGY" = dflash2 ] && patches+=(sglang_inkling_dflash2.py) && docker_args+=(-v "$DRAFT_DIR:$DRAFT_DIR:ro")
+[ "$PATCH_THINKING" = 1 ] && patches+=(sglang_inkling_thinking.py)
+if [ ${#patches[@]} -gt 0 ]; then
+  docker_args+=(-v "$INKLING_ROOT/patches:/gb10-patches:ro" -e "GB10_PATCHES=${patches[*]}" --entrypoint bash)
 else
   docker_args+=(--entrypoint sglang)
+fi
+if [ "$PROFILE" = 1 ]; then
+  mkdir -p "$PROFILE_DIR"
+  docker_args+=(-v "$PROFILE_DIR:$PROFILE_DIR")
+  if [ -z "$ADMIN_API_KEY" ]; then
+    ADMIN_API_KEY=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
+    (umask 077; printf '%s\n' "$ADMIN_API_KEY" > "$CACHE_DIR/admin-api-key")
+  fi
 fi
 [ -t 0 ] && [ -t 1 ] && docker_args+=(-it)
 for e in "${envs[@]}"; do docker_args+=(-e "$e"); done
@@ -143,20 +162,26 @@ args=(
 [ -n "$TOOL_CALL_PARSER" ] && args+=(--tool-call-parser "$TOOL_CALL_PARSER")
 [ -n "$MAX_RUNNING" ] && args+=(--max-running-requests "$MAX_RUNNING")
 [ -n "$CONTEXT_LENGTH" ] && args+=(--context-length "$CONTEXT_LENGTH")
+[ -n "$PREFILL_DECODE_INTERVAL" ] && [ "$PREFILL_DECODE_INTERVAL" != 0 ] && args+=(--prefill-decode-interval "$PREFILL_DECODE_INTERVAL")
+[ -n "$CHUNKED_PREFILL" ] && args+=(--chunked-prefill-size "$CHUNKED_PREFILL")
 [ -n "$API_KEY" ] && args+=(--api-key "$API_KEY")
+[ "$PROFILE" = 1 ] && args+=(--admin-api-key "$ADMIN_API_KEY")
 # shellcheck disable=SC2206  # EXTRA_ARGS is a flag list, split on purpose
 [ -n "$EXTRA_ARGS" ] && args+=($EXTRA_ARGS)
 
 echo "image   $ref"
 echo "model   $MODEL_DIR (revision $(head -1 "$MODEL_DIR/.cache/huggingface/download/config.json.metadata" 2>/dev/null || echo unknown))"
 echo "serve   $STRATEGY$([ "$STRATEGY" != balanced ] && echo " ($DRAFT_TOKENS draft tokens)"), mem $MEM_FRACTION," \
-  "ctx ${CONTEXT_LENGTH:-model default}, running ${MAX_RUNNING:-SGLang default}, images $([ "$MULTIMODAL" = 1 ] && echo on || echo off)"
+  "ctx ${CONTEXT_LENGTH:-model default}, running ${MAX_RUNNING:-SGLang default}, images $([ "$MULTIMODAL" = 1 ] && echo on || echo off)," \
+  "prefill chunk ${CHUNKED_PREFILL:-8192}, decode rounds between chunks ${PREFILL_DECODE_INTERVAL:-0}"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
+echo "effort  default ${REASONING_EFFORT:-0.9}$([ "$PATCH_THINKING" = 1 ] && echo ", enable_thinking=false -> none (patch)")"
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
 [ "$STRATEGY" = dflash2 ] && echo "draft   $DRAFT_DIR, patch patches/sglang_inkling_dflash2.py"
+[ "$PROFILE" = 1 ] && echo "profile traces to $PROFILE_DIR, admin key in $CACHE_DIR/admin-api-key (python3 ../bench/profile_decode.py)"
 echo
-if [ "$STRATEGY" = dflash2 ]; then
+if [ ${#patches[@]} -gt 0 ]; then
   exec docker run "${docker_args[@]}" "$ref" -c \
-    'python3 /gb10-patches/sglang_inkling_dflash2.py >/dev/null && exec sglang "$@"' bash "${args[@]}"
+    'for p in $GB10_PATCHES; do python3 "/gb10-patches/$p" >/dev/null || exit 1; done; exec sglang "$@"' bash "${args[@]}"
 fi
 exec docker run "${docker_args[@]}" "$ref" "${args[@]}"

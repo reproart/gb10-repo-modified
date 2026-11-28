@@ -66,7 +66,12 @@ Added here: `--served-model-name inkling-2-mini` and `--enable-metrics`
 | `DRAFT_DIR` | /models/incoai/Inkling-2-Mini-DFlash2 | the DFlash2 draft |
 | `MEM_FRACTION` | 0.45 | `--mem-fraction-static`; the cookbook's value, see below |
 | `MAX_RUNNING`, `CONTEXT_LENGTH` | SGLang's | `--max-running-requests`, `--context-length` |
+| `PREFILL_DECODE_INTERVAL` | 1 | `--prefill-decode-interval`: decode rounds between two prefill chunks; 0 = SGLang's (none) |
+| `CHUNKED_PREFILL` | SGLang's 8192 | `--chunked-prefill-size` |
 | `MULTIMODAL` | 1 | `--enable-multimodal`; 0 = text only |
+| `REASONING_EFFORT` | medium | effort for requests naming none (name or 0-0.99; empty = 0.9 as shipped) |
+| `PATCH_THINKING` | 1 | the patch that makes `enable_thinking=false` mean effort `none`; 0 = engine as shipped |
+| `PROFILE` | 0 | 1 = admin key + trace dir for `../bench/profile_decode.py` |
 | `REASONING_PARSER`, `TOOL_CALL_PARSER` | inkling, inkling2 | empty = off |
 | `PORT`, `HOST`, `API_KEY` | 8888, 0.0.0.0, none | as for `../serve.sh` |
 | `MIN_FREE_GIB` | MEM_FRACTION of the pool + 4 | refuse to start below this MemAvailable |
@@ -154,3 +159,63 @@ On `OpenUncensored/Inkling-2-Mini-Uncensored` (merged from the LoRA, see
 `../vllm-inkling/README.md`): 65.9 tok/s on code, 39.8 on prose, 532 at 32
 streams, 678 at 48. The replies differ from the base model's, so the 12% on
 code is not a clean acceptance loss; prose and aggregate match the base.
+
+## Reasoning effort and "thinking off"
+
+Neither engine renders Inkling's prompt from `chat_template.jinja`: SGLang
+(`serving_inkling.py`) and vLLM (`renderers/inkling.py`) encode it natively,
+from `reasoning_effort` alone, with 0.9 when a request names none. So a chat
+client's "thinking off" switch (`chat_template_kwargs.enable_thinking=false`,
+what `../bench/` sends too) did nothing, and clients that send no effort got
+long reasoning and "hit Max Tokens before answering". (`--chat-template` with
+an edited Jinja copy changes nothing; on SGLang it also made the server
+auto-detect qwen3-style template features.)
+
+`patches/*_inkling_thinking.py`, applied in the container at each start
+(`PATCH_THINKING=1`, the default): no effort in the request and
+`enable_thinking=false` -> `none`; neither -> `REASONING_EFFORT` (default
+`medium`, 0.7; SGLang through `SGLANG_INKLING_DEFAULT_REASONING_EFFORT`, vLLM
+through `GB10_INKLING_DEFAULT_REASONING_EFFORT`, which the patch reads). A
+request's own `reasoning_effort` always wins, also over `enable_thinking`.
+
+2026-11-28, uncensored weights, eight everyday prompts (code, maths, prose,
+English and Russian), temperature 1.0, mean completion tokens:
+
+| request | before (0.9 default, no switch) | SGLang patched | vLLM patched |
+|---|---:|---:|---:|
+| no effort | 691 | 514 | 476 |
+| `enable_thinking: false` | 826 (ignored) | 488 | 447 |
+| `reasoning_effort: high` | | 784 | 716 |
+| `enable_thinking: false` + `high` | | 693 | 817 |
+| `reasoning_effort: low` | 389 | 387 | 383 |
+
+Decode speed unchanged (`../bench/perf.py` sends its own effort).
+
+## Prefill scheduling
+
+SGLang runs a long prompt's chunks back to back, so every other stream stops
+for the whole prefill. 2026-11-28, DFlash2, uncensored weights, one session,
+`../bench/perf.py`:
+
+| | longest pause, 1 stream during a 32K prefill | prefill 32K | aggregate 32 / 48 | decode, code |
+|---|---:|---:|---:|---:|
+| SGLang as is | 9.77 s | 3,275 tok/s | 527 / 672 | 65.9 |
+| `--prefill-decode-interval 1` (default here now) | **2.69 s** | 3,255 | 556 / 669 | 65.7 |
+| the same + `--chunked-prefill-size 4096` | **1.40 s** | 3,086 | 519 / 655 | |
+| `--enable-mixed-chunk` | 2.61 s | 3,290 | 528 / 658 | 65.8 |
+
+vLLM in the same session: 1.3-2.6 s. `CHUNKED_PREFILL=4096` for interactive
+use with long pastes; the interval alone costs nothing measurable.
+
+## Where a decode step goes
+
+`PROFILE=1 ./serve.sh`, then `python3 ../bench/profile_decode.py` (40 steps of
+8 tokens, uncensored weights, DFlash2): GPU busy 99%, so no CPU or launch
+overhead to win back. MoE experts 55% (NVFP4 layers 0-19 most of it; the
+MXFP8 experts of layers 20-23 run FlashInfer's block-scaled MoE GEMM at 685 us
+a call, about twice an NVFP4 one), BF16 dense GEMMs 37% (the attention
+projections, ~54 MB a layer visit x 48 visits = 2.6 GB a step, and the 926 MB
+BF16 `unembed`, ~4.7 ms a step), attention kernels 3%. Both big groups read at
+close to the memory's bandwidth, so only fewer bytes help: an FP8 `unembed`
+(~-2 ms a step) or FP8 attention projections (~-1.3 GB a step), both a
+re-quantized checkpoint this engine must also load; not tried.

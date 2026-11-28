@@ -81,6 +81,19 @@ MIN_FREE_GIB="${MIN_FREE_GIB:-}"
 
 # Anything else: vllm serve flags, appended last so they win; and extra
 # environment for the container, as space-separated NAME=value pairs.
+# Reasoning effort. Both engines render Inkling prompts natively (not from the
+# Jinja template) and read only reasoning_effort, so a chat client's "thinking
+# off" (enable_thinking=false, what ../bench/ sends too) did nothing, and a
+# request naming no effort got 0.9. PATCH_THINKING=1 applies
+# patches/*_inkling_thinking.py in the container at start: enable_thinking=false
+# means "none", and a request naming neither gets REASONING_EFFORT (none,
+# minimal, low, medium, high, xhigh, max or a number in [0, 0.99]; empty =
+# 0.9 as shipped). A request's own reasoning_effort wins. Measured 2026-11-28
+# on eight everyday prompts at temperature 1.0: mean 691 tokens at 0.9, 540 at
+# medium, 389 at low.
+REASONING_EFFORT="${REASONING_EFFORT-medium}"
+PATCH_THINKING="${PATCH_THINKING:-1}"
+
 EXTRA_ARGS="${EXTRA_ARGS:-}"
 EXTRA_ENV="${EXTRA_ENV:-}"
 

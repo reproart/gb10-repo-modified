@@ -63,7 +63,18 @@ fi
 
 mkdir -p "$CACHE_DIR"/{cache,triton}
 
+# REASONING_EFFORT as a number (SGLang's env takes only numbers).
+effort_number() {
+  case "$1" in
+    none) echo 0.0 ;; minimal) echo 0.1 ;; low) echo 0.2 ;; medium) echo 0.7 ;;
+    high) echo 0.9 ;; xhigh|max) echo 0.99 ;;
+    *) [[ "$1" =~ ^0(\.[0-9]+)?$ ]] || { echo "REASONING_EFFORT must be a name or a number in [0, 0.99], not '$1'" >&2; exit 2; }
+       echo "$1" ;;
+  esac
+}
+if [ -n "$REASONING_EFFORT" ]; then effort_number "$REASONING_EFFORT" >/dev/null || exit 2; fi
 envs=(HF_HUB_OFFLINE=1)
+[ -n "$REASONING_EFFORT" ] && [ "$PATCH_THINKING" = 1 ] && envs+=(GB10_INKLING_DEFAULT_REASONING_EFFORT="$(effort_number "$REASONING_EFFORT")")
 # EXTRA_ENV replaces a value above of the same name instead of adding a second
 # one: docker passes both, and Python's os.environ keeps the first.
 # shellcheck disable=SC2206  # EXTRA_ENV is a NAME=value list, split on purpose
@@ -88,6 +99,10 @@ docker_args=(
   -v "$CACHE_DIR/triton:/root/.triton"
   --entrypoint vllm
 )
+if [ "$PATCH_THINKING" = 1 ]; then
+  # Applied in the container before vllm starts (its change goes with it, --rm).
+  docker_args+=(-v "$VINK_ROOT/patches:/gb10-patches:ro" --entrypoint bash)
+fi
 [ -t 0 ] && [ -t 1 ] && docker_args+=(-it)
 for e in "${envs[@]}"; do docker_args+=(-e "$e"); done
 
@@ -119,6 +134,11 @@ echo "model   $MODEL_DIR (revision $(head -1 "$MODEL_DIR/.cache/huggingface/down
 echo "serve   DSpark $([ "$SPEC_TOKENS" -gt 0 ] && echo "$SPEC_TOKENS tokens${DRAFT_SAMPLE_METHOD:+, $DRAFT_SAMPLE_METHOD}" || echo off)," \
   "ctx $MAX_MODEL_LEN, mem $GPU_UTIL, seqs ${MAX_NUM_SEQS:-vLLM default}"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
+echo "effort  default ${REASONING_EFFORT:-0.9}$([ "$PATCH_THINKING" = 1 ] && echo ", enable_thinking=false -> none (patch)")"
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
 echo
+if [ "$PATCH_THINKING" = 1 ]; then
+  exec docker run "${docker_args[@]}" "$ref" -c \
+    'python3 /gb10-patches/vllm_inkling_thinking.py >/dev/null && exec vllm "$@"' bash "${args[@]}"
+fi
 exec docker run "${docker_args[@]}" "$ref" "${args[@]}"

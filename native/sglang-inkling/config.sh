@@ -86,6 +86,16 @@ DRAFT_TOKENS="${DRAFT_TOKENS:-8}"
 # recorded wedged machines above it, so 0.6-0.85 is worth measuring, not
 # assuming.
 MEM_FRACTION="${MEM_FRACTION:-0.45}"
+# Prefill scheduling. SGLang runs a long prompt's chunks back to back, so every
+# other stream stops for the whole prefill (9.8 s for 32K tokens here).
+# --prefill-decode-interval N runs N decode rounds between two chunks:
+# measured 2026-11-28 (DFlash2, uncensored weights, one session), the longest
+# pause of a stream during a 32K prefill 9.77 s -> 2.69 s at 1, with decode,
+# prefill and aggregate unchanged. CHUNKED_PREFILL=4096 halves it again
+# (1.40 s) for 6% of prefill speed (3,086 against 3,275 tok/s at 32K); empty =
+# SGLang's 8192. --enable-mixed-chunk alone: 2.61 s. 0 / empty = SGLang's own.
+PREFILL_DECODE_INTERVAL="${PREFILL_DECODE_INTERVAL-1}"
+CHUNKED_PREFILL="${CHUNKED_PREFILL:-}"
 # Concurrent requests and context; empty = SGLang's own choice for the pool.
 MAX_RUNNING="${MAX_RUNNING:-}"
 CONTEXT_LENGTH="${CONTEXT_LENGTH:-}"
@@ -97,6 +107,28 @@ TOOL_CALL_PARSER="${TOOL_CALL_PARSER-inkling2}"
 # Refuse to start without this much MemAvailable (GiB). Empty = what
 # MEM_FRACTION takes of the pool, plus 4 (JIT compilers at first boot).
 MIN_FREE_GIB="${MIN_FREE_GIB:-}"
+
+# Reasoning effort. Both engines render Inkling prompts natively (not from the
+# Jinja template) and read only reasoning_effort, so a chat client's "thinking
+# off" (enable_thinking=false, what ../bench/ sends too) did nothing, and a
+# request naming no effort got 0.9. PATCH_THINKING=1 applies
+# patches/*_inkling_thinking.py in the container at start: enable_thinking=false
+# means "none", and a request naming neither gets REASONING_EFFORT (none,
+# minimal, low, medium, high, xhigh, max or a number in [0, 0.99]; empty =
+# 0.9 as shipped). A request's own reasoning_effort wins. Measured 2026-11-28
+# on eight everyday prompts at temperature 1.0: mean 691 tokens at 0.9, 540 at
+# medium, 389 at low.
+REASONING_EFFORT="${REASONING_EFFORT-medium}"
+PATCH_THINKING="${PATCH_THINKING:-1}"
+
+# PROFILE=1: for ../bench/profile_decode.py. This image opens /start_profile
+# only with an admin API key, so one is set (ADMIN_API_KEY, else a random one
+# saved to $CACHE_DIR/admin-api-key, mode 600, where the script finds it), and
+# PROFILE_DIR is mounted at the same path so the server's traces land on the
+# host. The key guards only the admin endpoints; the API stays as API_KEY says.
+PROFILE="${PROFILE:-0}"
+PROFILE_DIR="${PROFILE_DIR:-/tmp/gb10-profile}"
+ADMIN_API_KEY="${ADMIN_API_KEY:-}"
 
 # Anything else: sglang serve flags, appended last so they win; and extra
 # environment for the container, as space-separated NAME=value pairs that

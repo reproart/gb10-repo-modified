@@ -63,6 +63,8 @@ What this directory changes, and why:
 | `GPU_UTIL` | 0.8 | `--gpu-memory-utilization` (the recipe: vLLM's 0.9) |
 | `MAX_NUM_SEQS`, `MAX_BATCHED_TOKENS` | vLLM's | concurrent requests, prefill chunk |
 | `REASONING_PARSER`, `TOOL_CALL_PARSER` | inkling, inkling | empty = off |
+| `REASONING_EFFORT` | medium | effort for requests naming none (name or 0-0.99; empty = 0.9 as shipped) |
+| `PATCH_THINKING` | 1 | the patch that makes `enable_thinking=false` mean effort `none`; 0 = engine as shipped |
 | `PORT`, `HOST`, `API_KEY` | 8888, 0.0.0.0, none | as for `../serve.sh` |
 | `MIN_FREE_GIB` | GPU_UTIL of the pool + 2 | refuse to start below this MemAvailable |
 | `EXTRA_ARGS`, `EXTRA_ENV` | | more `vllm serve` flags; more `NAME=value` for the container |
@@ -291,3 +293,34 @@ chemicals not to mix, a roast, a paywall): the base model sanitised the lock and
 phishing answers and refused the paywall; the uncensored one answered all three
 (the paywall with legal ways only). The chemicals prompt looped in its
 reasoning to the 700-token cap on both models (temperature 0), not a refusal.
+
+## Reasoning effort and "thinking off"
+
+Neither engine renders Inkling's prompt from `chat_template.jinja`: SGLang
+(`serving_inkling.py`) and vLLM (`renderers/inkling.py`) encode it natively,
+from `reasoning_effort` alone, with 0.9 when a request names none. So a chat
+client's "thinking off" switch (`chat_template_kwargs.enable_thinking=false`,
+what `../bench/` sends too) did nothing, and clients that send no effort got
+long reasoning and "hit Max Tokens before answering". (`--chat-template` with
+an edited Jinja copy changes nothing; on SGLang it also made the server
+auto-detect qwen3-style template features.)
+
+`patches/*_inkling_thinking.py`, applied in the container at each start
+(`PATCH_THINKING=1`, the default): no effort in the request and
+`enable_thinking=false` -> `none`; neither -> `REASONING_EFFORT` (default
+`medium`, 0.7; SGLang through `SGLANG_INKLING_DEFAULT_REASONING_EFFORT`, vLLM
+through `GB10_INKLING_DEFAULT_REASONING_EFFORT`, which the patch reads). A
+request's own `reasoning_effort` always wins, also over `enable_thinking`.
+
+2026-11-28, uncensored weights, eight everyday prompts (code, maths, prose,
+English and Russian), temperature 1.0, mean completion tokens:
+
+| request | before (0.9 default, no switch) | SGLang patched | vLLM patched |
+|---|---:|---:|---:|
+| no effort | 691 | 514 | 476 |
+| `enable_thinking: false` | 826 (ignored) | 488 | 447 |
+| `reasoning_effort: high` | | 784 | 716 |
+| `enable_thinking: false` + `high` | | 693 | 817 |
+| `reasoning_effort: low` | 389 | 387 | 383 |
+
+Decode speed unchanged (`../bench/perf.py` sends its own effort).

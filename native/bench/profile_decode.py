@@ -28,7 +28,11 @@ GB10) shows its fault time inside its own duration, so a slow table read
 lands in the "ple gather" row.
 
 SGLang (/get_server_info answers): /start_profile records `--steps`
-scheduler steps into --output-dir. vLLM: the profiler endpoints exist only
+scheduler steps into --output-dir. Newer SGLang builds (sglang-inkling's
+image) open /start_profile only with an admin API key: start the server with
+PROFILE=1 ./serve.sh, which sets one, saves it to the cache directory
+(~/.cache/gb10-*/admin-api-key, mode 600) and mounts /tmp/gb10-profile at the
+same path; this script sends GB10_ADMIN_API_KEY, else the newest such file. vLLM: the profiler endpoints exist only
 when the server was started with a profiler config, which also fixes the
 trace directory (vllm-b12x and vllm-flash-ar: PROFILE=1 ./serve.sh, traces
 to /tmp/gb10-profile on the host); this script brackets the answer with
@@ -75,6 +79,9 @@ GROUPS = [
     # vLLM b12x: the MTP head's own prefill GEMMs (BF16) before any GEMM rule
     ("MTP draft", r"mtp_feedback|mtpprefill"),
     ("GDN (linear attn)", r"delta_rule|chunk_gated|gated_delta|fused_recurrent|fla_|deltanet|causal_conv|conv1d|gdn|mamba|ssm"),
+    # FlashInfer's MoE GEMMs carry "flash" in their names: before the attention rule
+    # (Inkling on SGLang: the MXFP8 experts of layers 20-23, the NVFP4 group-GEMM args)
+    ("MoE experts", r"blockscaledmoe|moegemm|group_gemm"),
     ("QSA / attention", r"qsa|indexer|persistent_topk|flash|attn|attention|xqa|paged|merge_state"),
     ("MoE routing", r"moe_fused_gate|topk|router|route_radix|gating"),
     ("MoE experts", r"marlin_moe|moe|expert|groupproblemshape|fused_experts"),
@@ -259,6 +266,24 @@ def newest_trace(directory: str, since: float) -> str | None:
     return max(files, key=os.path.getsize) if files else None
 
 
+def admin_api_key():
+    """GB10_ADMIN_API_KEY, else the newest ~/.cache/gb10-*/admin-api-key (serve.sh PROFILE=1)."""
+    key = os.environ.get("GB10_ADMIN_API_KEY", "").strip()
+    if key:
+        return key
+    files = sorted(glob.glob(os.path.expanduser("~/.cache/gb10-*/admin-api-key")),
+                   key=os.path.getmtime, reverse=True)
+    for f in files:
+        try:
+            with open(f) as fh:
+                key = fh.read().strip()
+        except OSError:
+            continue
+        if key:
+            return key
+    return ""
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--trace", help="summarize this trace file instead of profiling")
@@ -298,19 +323,43 @@ def main():
                   f"{steps} step(s)", flush=True)
     started = time.time()
 
+    headers = dict(common.HEADERS)
+    admin_key = admin_api_key()
+    if admin_key:
+        headers["Authorization"] = f"Bearer {admin_key}"
+
     def post(path, body=None, timeout=600):
         req = urllib.request.Request(f"{common.ENGINE_ROOT}{path}", data=body or b"",
-                                     headers=common.HEADERS, method="POST")
+                                     headers=headers, method="POST")
         return urllib.request.urlopen(req, timeout=timeout).read()
+
+    def forbidden(e):
+        detail = e.read().decode(errors="replace")[:300]
+        return (f"{e.code} from /start_profile: {detail}\n"
+                + ("the key sent was refused: GB10_ADMIN_API_KEY or the newest "
+                   "~/.cache/gb10-*/admin-api-key is not this server's" if admin_key else
+                   "this SGLang opens the profiler only with an admin API key: restart the "
+                   "server with PROFILE=1 ./serve.sh (sglang-inkling), or set GB10_ADMIN_API_KEY"))
 
     if sglang:
         tokens = args.tokens or 400
         body = json.dumps({"output_dir": args.output_dir, "num_steps": steps,
                            "activities": ["CPU", "GPU"]}).encode()
         # start_profile returns when profiling starts; the request below provides the steps.
-        t = threading.Thread(target=lambda: post("/start_profile", body), daemon=True)
+        errors = []
+
+        def start():
+            try:
+                post("/start_profile", body)
+            except urllib.error.HTTPError as e:
+                errors.append(e)
+
+        t = threading.Thread(target=start, daemon=True)
         t.start()
-        time.sleep(1.0)
+        t.join(timeout=1.0)
+        if errors:
+            e = errors[0]
+            sys.exit(forbidden(e) if e.code in (401, 403) else f"/start_profile failed: {e}")
     else:
         tokens = args.tokens or 160
         try:
@@ -331,6 +380,8 @@ def main():
               "(slowed by the profiler)")
     if sglang:
         t.join(timeout=600)
+        if errors:
+            sys.exit(f"/start_profile failed: {errors[0]}")
     else:
         print("stopping the profiler (vLLM writes the trace now)...", flush=True)
         try:
