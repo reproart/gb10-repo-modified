@@ -219,3 +219,25 @@ BF16 `unembed`, ~4.7 ms a step), attention kernels 3%. Both big groups read at
 close to the memory's bandwidth, so only fewer bytes help: an FP8 `unembed`
 (~-2 ms a step) or FP8 attention projections (~-1.3 GB a step), both a
 re-quantized checkpoint this engine must also load; not tried.
+
+## DFlash2 draft tokens: 8, 7, 6
+
+2026-11-28, uncensored weights, `MEM_FRACTION` 0.45, one boot each in one
+session, `../bench/perf.py` at effort `none`, temperature 0:
+
+| `DRAFT_TOKENS` | decode, code | accepted a step | decode, Russian prose | accepted a step | aggregate 8 / 32 / 48 |
+|---:|---:|---:|---:|---:|---:|
+| **8** (default) | 63.6 tok/s | 4.6-5.3 | **39.2** | 2.3-2.5 | **201 / 528 / 630** |
+| 7 | **73.5** | 4.6-5.9 | 32.7 | 1.8 | 192 / 513 / 626 |
+| 6 | 67.0 | 4.3-5.1 | 32.5 | 1.8 | 195 / 502 / 619 |
+
+7 is ~15% faster on the code prompt (within-run spread ~3%; boot-to-boot ~8%),
+but prose drafts much worse below 8 (1.8 tokens a step against 2.4; the draft
+is trained on blocks of 8) and the aggregate is slightly lower, so 8 stays.
+`DRAFT_TOKENS=7` for one user writing mostly code. The prose replies were
+623 / 631 / 641 tokens long, so that row is close to, not exactly,
+like-for-like.
+
+Not measured yet: `MEM_FRACTION` 0.7 and decode with 4 / 8 / 12 sessions of
+64K each resident (`../bench/longctx.py --ctx 64000 --decode-window 60
+--streams 4 8 12` measures exactly that).
