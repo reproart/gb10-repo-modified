@@ -109,6 +109,15 @@ RU_PROMPT = (
 )
 
 
+# The same task in English (perf.py section 2c): prose against prose, so 2b against 2c
+# separates what the language costs a draft from what prose costs it against code.
+EN_PROMPT = (
+    "Explain in simple words how HTTPS works: what happens when a connection is "
+    "established, why certificates are needed, and what the browser does if a certificate "
+    "is invalid. Answer in connected English prose, without lists, tables or code."
+)
+
+
 def cyrillic_share(text):
     """Share of the letters in text that are Cyrillic (0..1; 0 for no letters)."""
     letters = [c for c in text or "" if c.isalpha()]
