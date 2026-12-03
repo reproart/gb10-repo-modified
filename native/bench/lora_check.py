@@ -24,8 +24,8 @@ name is the stock model. Three sections:
    moves nothing (or is not applied).
 3. speed (--runs, 0 = skip): single-stream decode tok/s on bench/common.py's code
    and Russian prompts, the median of the runs, for the stock model and each
-   adapter, with the draft's accept_len after each model's runs (SGLang's gauge,
-   a recent average). The adapter runs on the target only; the draft does not
+   adapter, with the draft's accept_len read right after each prompt's runs
+   (SGLang's gauge, a recent average). The adapter runs on the target only; the draft does not
    see it, so a lower accept_len is the adapter moving the model away from what
    the draft predicts.
 
@@ -156,12 +156,11 @@ def section_answers(base, adapters, items, max_tokens):
 def section_speed(base, adapters, runs, max_tokens):
     print(f"\n== 3. speed (single stream, temperature 0, {max_tokens} tokens, median of {runs})")
     prompts = (("code", common.CODE_PROMPT), ("ru", common.RU_PROMPT))
-    print(f"    {'model':<34} {'code tok/s':>14} {'ru tok/s':>14}  draft")
+    print(f"    {'model':<34} {'code tok/s':>14} {'accept':>6} {'ru tok/s':>14} {'accept':>6}")
     stock = {}
     for n in [base] + [f"{base}:{a}" for a in adapters]:
         common.MODEL = n
-        rates = {}
-        m0 = common.metrics()
+        rates, accept = {}, {}
         for key, prompt in prompts:
             common.chat(prompt, 32, stream=True)   # warm this adapter's path first
             vals = []
@@ -170,7 +169,8 @@ def section_speed(base, adapters, runs, max_tokens):
                 if rate:
                     vals.append(rate)
             rates[key] = statistics.median(vals) if vals else None
-        spec = common.spec_summary(m0, common.metrics())
+            # SGLang's accept_len is a gauge (a recent average): read right after this prompt
+            accept[key] = common.metrics().get("accept_len")
         if n == base:
             stock = rates
         cells = []
@@ -182,7 +182,8 @@ def section_speed(base, adapters, runs, max_tokens):
                 cells.append(f"{r:.1f}")
             else:
                 cells.append(f"{r:.1f} ({100 * (r / stock[key] - 1):+.0f}%)")
-        print(f"    {n:<34} {cells[0]:>14} {cells[1]:>14}  {spec}")
+            cells.append(f"{accept[key]:.2f}" if accept[key] else "n/a")
+        print(f"    {n:<34} {cells[0]:>14} {cells[1]:>6} {cells[2]:>14} {cells[3]:>6}")
     common.MODEL = base
 
 
