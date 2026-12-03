@@ -74,8 +74,16 @@ DRAFT_VOCAB=draft-vocab-16384.json ./serve.sh
 ```
 
 `serve.sh` turns the JSON into the `torch.save`d list SGLang reads, inside the
-container at start. Unmeasured: expected ~+10% (the head's share of a round),
-less if the list misses tokens the model writes.
+container at start.
+
+Measured 2026-12-03 (MTP 3/4, one boot): `draft_vocab.py` with the defaults
+counted 112K tokens (14.6K distinct) in 10 min; holdout coverage 89.9% / 94.1% /
+97.3% at 16K / 32K / 64K ids. With the 32K list: **64.1 / 46.7 / 43.3** tok/s
+code / Russian / English prose against 58.7 / 43.3 / 40.8 (+9% / +8% / +6%), the
+draft accepting about as much (3.2 a step on code, 2.0-2.1 on prose): the gain
+is the cheaper draft step. The coverage is low for a 32K list because the
+defaults count few tokens and fill the rest by BPE order; more `--rounds` or
+your own `--prompts` raise it.
 
 ## Abliteration and control vectors (`ABLATE`, `STEER`)
 
