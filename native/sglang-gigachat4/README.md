@@ -52,6 +52,23 @@ both SM12 gates, GLM still does, other models, BF16 KV and other GPU
 generations still do not; the validator sets `reasoning` and a request's own
 value wins. Both were also applied once to the full daba845f sources.
 
+## HumanEval
+
+2026-12-03, `../../scripts/run-humaneval.sh` (164 problems, 4 streams), stock
+model (no ABLATE / STEER), MTP:
+
+| | pass@1 | tokens |
+|---|---:|---:|
+| reasoning off (`enable_thinking=false` -> `reasoning=false`) | 87.8% (144/164, 20 wrong answers) | ~107 a problem |
+| reasoning on (`think-medium`) | 97.0% (159/164; 97.5% without the one truncated at 16,384) | ~900 a problem |
+
+As the card has it: the instant mode is much weaker (its LiveCodeBench 52
+against 85 with reasoning, GPQA 55 against 70); with reasoning it is level
+with Qwen3.8-27B FP8 (97.6% without) and Ling-3.2-air (98.2% with). For code,
+leave reasoning on (the template's default). Not checked yet: whether some of the
+shortest instant-mode failures (22-34 tokens) are extraction misses rather than
+wrong code.
+
 ## Draft vocabulary (`DRAFT_VOCAB`, MTP)
 
 Each MTP draft step scores the whole head, 128K rows x 2560 in BF16 (~0.65 GB, ~3
