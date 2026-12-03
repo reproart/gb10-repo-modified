@@ -99,6 +99,16 @@ docker_args=(
   -v "$CACHE_DIR/triton:/root/.triton"
   --entrypoint vllm
 )
+lora_modules=()
+for item in $LORA; do
+  case "$item" in
+    *=*) name="${item%%=*}" dir="${item#*=}" ;;
+    *) echo "LORA: '$item' is not NAME=DIR" >&2; exit 1 ;;
+  esac
+  [ -f "$dir/adapter_config.json" ] || { echo "LORA: no PEFT adapter (adapter_config.json) in $dir" >&2; exit 1; }
+  docker_args+=(-v "$dir:$dir:ro")
+  lora_modules+=("$name=$dir")
+done
 if [ "$PATCH_THINKING" = 1 ]; then
   # Applied in the container before vllm starts (its change goes with it, --rm).
   docker_args+=(-v "$VINK_ROOT/patches:/gb10-patches:ro" --entrypoint bash)
@@ -126,6 +136,10 @@ fi
 [ -n "$MAX_NUM_SEQS" ] && args+=(--max-num-seqs "$MAX_NUM_SEQS")
 [ -n "$MAX_BATCHED_TOKENS" ] && args+=(--max-num-batched-tokens "$MAX_BATCHED_TOKENS")
 [ -n "$API_KEY" ] && args+=(--api-key "$API_KEY")
+if [ "${#lora_modules[@]}" -gt 0 ]; then
+  args+=(--enable-lora --lora-modules "${lora_modules[@]}" --max-lora-rank "$LORA_MAX_RANK"
+         --max-loras "${#lora_modules[@]}")
+fi
 # shellcheck disable=SC2206  # EXTRA_ARGS is a flag list, split on purpose
 [ -n "$EXTRA_ARGS" ] && args+=($EXTRA_ARGS)
 
@@ -134,6 +148,7 @@ echo "model   $MODEL_DIR (revision $(head -1 "$MODEL_DIR/.cache/huggingface/down
 echo "serve   DSpark $([ "$SPEC_TOKENS" -gt 0 ] && echo "$SPEC_TOKENS tokens${DRAFT_SAMPLE_METHOD:+, $DRAFT_SAMPLE_METHOD}" || echo off)," \
   "ctx $MAX_MODEL_LEN, mem $GPU_UTIL, seqs ${MAX_NUM_SEQS:-vLLM default}"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
+[ "${#lora_modules[@]}" -gt 0 ] && echo "lora    ${lora_modules[*]%%=*} (model id = adapter name; max rank $LORA_MAX_RANK)"
 echo "effort  default ${REASONING_EFFORT:-0.9}$([ "$PATCH_THINKING" = 1 ] && echo ", enable_thinking=false -> none (patch)")"
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
 echo

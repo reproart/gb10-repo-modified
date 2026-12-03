@@ -94,6 +94,21 @@ MIN_FREE_GIB="${MIN_FREE_GIB:-}"
 REASONING_EFFORT="${REASONING_EFFORT-medium}"
 PATCH_THINKING="${PATCH_THINKING:-1}"
 
+# LoRA adapters chosen per request (vLLM multi-LoRA), next to the base model:
+#   LORA="uncensored=/models/Inkling-2-Mini-Uncensored-LoRA" ./serve.sh
+# a request with "model": "uncensored" gets the adapter, "inkling-2-mini" the
+# base. Several: space-separated NAME=DIR. Each DIR is mounted read-only at the
+# same path. This image's vLLM (vllm/models/inkling2/nvidia/lora.py, upstream
+# since 2026-11-18) takes adapters on the attention projections (wq_du, wr_du,
+# gate_attn, attn_sink_proj, wk_dv, wv_dv -> qkvr; wo_ud), which the checkpoint
+# keeps in BF16, so an adapter trained on them serves as trained. Expert
+# adapters (mlp.experts.w13/w2) need BF16 experts: on this NVFP4 / MXFP8
+# checkpoint they raise. The DSpark draft runs without the adapter. Unmeasured.
+LORA="${LORA:-}"
+# --max-lora-rank: the largest adapter's rank or more (vLLM's allowed values:
+# 1, 8, 16, 32, 64, 128, 256, 320, 512).
+LORA_MAX_RANK="${LORA_MAX_RANK:-16}"
+
 EXTRA_ARGS="${EXTRA_ARGS:-}"
 EXTRA_ENV="${EXTRA_ENV:-}"
 
