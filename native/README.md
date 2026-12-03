@@ -330,7 +330,7 @@ on it. It is a one-off before a start: `vm.compaction_proactiveness=0`
 (background compaction while serving) stays.
 
 The downloads, image pulls and copies (`tensorfold-dsv41/download.sh` and
-`build.sh`, `vllm-dsv41/pull.sh`, `vllm-b12x/pull.sh`, `sglang-inkling/pull.sh`, `vllm-inkling/pull.sh`, `vllm-ling/pull.sh`, `vllm-ernie/build.sh`,
+`build.sh`, `vllm-dsv41/pull.sh`, `vllm-b12x/pull.sh`, `sglang-inkling/pull.sh`, `sglang-gigachat4/pull.sh`, `vllm-inkling/pull.sh`, `vllm-ling/pull.sh`, `vllm-ernie/build.sh`,
 `vllm-flash-ar/build.sh`, `download.sh` and `prepare.sh`,
 `tensorfold-glm53/setup.sh`, `./serve.sh install`, `llamacpp/build.sh`)
 refuse while anything runs on a GPU of a node they touch: their Spark
@@ -956,6 +956,18 @@ weights, port and model id, in `vllm/vllm-openai:inkling-2-mini` (vLLM >=
 sampling, context 262144) as knobs, at `--gpu-memory-utilization 0.8`
 instead of vLLM's default 0.9. For an engine A/B on one model; its README
 puts the two recipes and their measurements side by side.
+
+## GigaChat 4 37B-A4B on SGLang's nightly container: `sglang-gigachat4/`
+
+[`sglang-gigachat4/`](sglang-gigachat4/README.md) serves Sber's
+`ai-sage/GigaChat4-37B-A4B` (37B MoE, 4B active, GDN + MLA/DSA hybrid, FP8,
+MTP and DFlash2 drafts bundled; Russian-first tokenizer: 63 tokens for a
+Russian paragraph that takes Qwen3.8 72; noncommercial license) in
+`lmsysorg/sglang:nightly-dev-cu13-20261203-daba845f`, pinned in `image.lock`:
+the model is in SGLang main, not in a release, and the nightly wheels are
+x86_64 only. Two container patches: SGLang's SM120/SM121 sparse MLA kernel,
+gated to GLM, opened to GigaChat 4 (same MLA geometry as DeepSeek), and
+`enable_thinking` mapped to the template's own `reasoning` switch. Unmeasured.
 
 ## Ling-3.2-air on vLLM: `vllm-ling/`
 
