@@ -118,7 +118,15 @@ STEER=/path/a.gguf:1.0,/path/b.gguf:0.5 ./serve.sh
 weights themselves on a stand-in layer with SGLang's order of work (equal to
 1e-6), the steering against the stream arithmetic, the loaders (Lucid's basis
 reproduced to 7e-9 on kabachuha's file, its fingerprint matching the card), and
-that only the target class gets hooks. Unmeasured on the Spark.
+that only the target class gets hooks.
+
+Measured 2026-12-03 (MTP 3/4, `../bench/perf.py --only decode decode-ru
+decode-en`, one boot): `ABLATE=1` 48.4 / 39.5 / 36.6 tok/s code / Russian /
+English prose against 58.7 / 43.3 / 40.8 without (-17% / -9% / -10%); the draft,
+not edited, accepts ~6% fewer tokens (code 2.9 a step against 3.1, prose
+2.0-2.1 against 2.2), the rest is the hooks (72, a few small kernels each, on the
+verify pass). It runs and answers; `ABLATE=1 STEER=simple:1.0` runs too, and the
+style visibly changes.
 
 ## Unknowns, in the order a first boot meets them
 
