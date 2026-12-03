@@ -65,9 +65,11 @@ model (no ABLATE / STEER), MTP:
 As the card has it: the instant mode is much weaker (its LiveCodeBench 52
 against 85 with reasoning, GPQA 55 against 70); with reasoning it is level
 with Qwen3.8-27B FP8 (97.6% without) and Ling-3.2-air (98.2% with). For code,
-leave reasoning on (the template's default). Not checked yet: whether some of the
-shortest instant-mode failures (22-34 tokens) are extraction misses rather than
-wrong code.
+leave reasoning on (the template's default). The shortest instant-mode failures
+are wrong code, not extraction misses: HumanEval/54 compares character counts
+(`Counter`) where sets are asked, /120 takes the last k elements instead of
+the largest and sorts them descending, /101 splits on `[,\s]+`, which leaves an
+empty word after a trailing comma and for an empty string.
 
 ## Draft vocabulary (`DRAFT_VOCAB`, MTP)
 
