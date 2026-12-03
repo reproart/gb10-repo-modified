@@ -1,3 +1,4 @@
+# ruff: noqa - a verbatim excerpt, not a module
 # Excerpt of SGLang daba845f (2026-12-02) python/sglang/kernels/ops/attention/flash_mla_sm120.py,
 # lines 31-34 and 680-715, for ../test_patches_cpu.py (torch and _is_hip come from the test).
 _GLM_DSA_MODEL_ARCHS = (

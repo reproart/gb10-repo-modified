@@ -819,6 +819,22 @@ python3 ../bench/perf.py --only decode decode-ru decode-en
   угадывает больше, но шаг у него втрое дороже (28.4 / 14.6 / 12.3) — пока
   не разобрались почему; по умолчанию MTP.
 
+- **Абляция и векторы стиля** (хуки, веса не меняются, на весь сервер; черновик
+  не трогается):
+  ```bash
+  ABLATE=1 ./serve.sh              # абляция Lucid от kabachuha (скачать: config.sh)
+  STEER=optimism:1.5 ./serve.sh    # вектор стиля + debias его оси автоматически
+  ABLATE=1 STEER=simple:1.0 ./serve.sh
+  ```
+  `ABLATE` повторяет правку Lucid W' = W − s·P·Pᵀ·W, но на реально посчитанных
+  выходах (внимание, общий эксперт, маршрутизируемые эксперты), поэтому
+  FP8-квантование не оставляет остатка, как было у LoRA-абляции на 27B. В
+  логе — отпечаток Lucid; у правки kabachuha `60f8aabf82092cf7`. `STEER`
+  прибавляет векторы llama.cpp к потоку после слоя, как
+  `--control-vector-scaled`. Оси kabachuha: optimism/nihilism,
+  compassion/sadism, empathy/sociopathy, honesty/machiavellianism,
+  humility/narcissism, simple/ornate. На Spark ещё не проверено.
+
 ### 4.12. DeepSeek-V4.1-Flash-1017 на двух Spark (TensorFold)
 
 Большая модель DeepSeek в квантовании EXL3 2.9 бит: 196 ГиБ весов плюс
