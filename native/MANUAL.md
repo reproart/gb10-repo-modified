@@ -843,7 +843,10 @@ python3 ../bench/perf.py --only decode decode-ru decode-en
   прибавляет векторы llama.cpp к потоку после слоя, как
   `--control-vector-scaled`. Оси kabachuha: optimism/nihilism,
   compassion/sadism, empathy/sociopathy, honesty/machiavellianism,
-  humility/narcissism, simple/ornate. На Spark ещё не проверено.
+  humility/narcissism, simple/ornate. Замер: с `ABLATE=1` 48.4 / 39.5 / 36.6
+  ток/с (код / русский / английский) против 58.7 / 43.3 / 40.8 — черновик не
+  правится и принимается на ~6% реже, остальное — хуки. `STEER=simple:1.0`
+  вместе с абляцией работает, стиль заметно меняется.
 
 ### 4.12. DeepSeek-V4.1-Flash-1017 на двух Spark (TensorFold)
 
