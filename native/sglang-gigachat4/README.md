@@ -52,6 +52,31 @@ both SM12 gates, GLM still does, other models, BF16 KV and other GPU
 generations still do not; the validator sets `reasoning` and a request's own
 value wins. Both were also applied once to the full daba845f sources.
 
+## Draft vocabulary (`DRAFT_VOCAB`, MTP)
+
+Each MTP draft step scores the whole head, 128K rows x 2560 in BF16 (~0.65 GB, ~3
+ms of a ~52 ms round at 3 steps); `--speculative-token-map` makes the draft
+score only a list of ids, the head's rows cut to it once at load. The target
+verifies against the full vocabulary, so answers do not change; a token outside
+the list cannot be drafted, a rejection where the target wants it.
+`../bench/draft_vocab.py` builds the list from this model's own answers, with
+the server up: built-in Russian / English prose and code prompts (plus
+`--prompts` files), thinking off and on, three answers each at temperature 0.7;
+it keeps every special token and the lowest 512 ids, ranks the rest by count,
+fills up by BPE order, and reports the coverage on held-out prompts.
+
+```bash
+./serve.sh                                     # once, to build it
+python3 ../bench/draft_vocab.py --tokenizer /models/ai-sage/GigaChat4-37B-A4B/tokenizer.json \
+  --out draft-vocab-{n}.json --n 16384 32768 65536
+DRAFT_VOCAB=1 ./serve.sh                       # draft-vocab-32768.json here
+DRAFT_VOCAB=draft-vocab-16384.json ./serve.sh
+```
+
+`serve.sh` turns the JSON into the `torch.save`d list SGLang reads, inside the
+container at start. Unmeasured: expected ~+10% (the head's share of a round),
+less if the list misses tokens the model writes.
+
 ## Abliteration and control vectors (`ABLATE`, `STEER`)
 
 `patches/gb10_gigachat4_edit.py`, hooked into SGLang's `GigaChat4ForCausalLM` by

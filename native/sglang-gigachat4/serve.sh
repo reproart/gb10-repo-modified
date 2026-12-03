@@ -70,6 +70,20 @@ for item in ${STEER//,/ }; do
 done
 steer_spec=$(IFS=,; echo "${steer_items[*]}")
 
+vocab_file=""
+case "$DRAFT_VOCAB" in
+  ''|0) ;;
+  1) vocab_file="$DRAFT_VOCAB_DEFAULT" ;;
+  *) vocab_file="$DRAFT_VOCAB" ;;
+esac
+if [ -n "$vocab_file" ]; then
+  [ "$STRATEGY" = mtp ] || { echo "DRAFT_VOCAB is for STRATEGY=mtp (SGLang's token map is an EAGLE draft feature)" >&2; exit 2; }
+  [ -f "$vocab_file" ] || { echo "DRAFT_VOCAB: no $vocab_file (build it: see DRAFT_VOCAB in $GIGA_ROOT/config.sh)" >&2; exit 1; }
+  vocab_file="$(cd "$(dirname "$vocab_file")" && pwd)/$(basename "$vocab_file")"
+  vocab_n=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["ids"]))' "$vocab_file") ||
+    { echo "DRAFT_VOCAB: $vocab_file is not a draft-vocab JSON (bench/draft_vocab.py)" >&2; exit 1; }
+fi
+
 if [ "$DSA_SM12" = 1 ] && [ "$KV_DTYPE" != fp8_e4m3 ]; then
   echo "DSA_SM12=1 is the FP8-KV path: KV_DTYPE must be fp8_e4m3 (or DSA_SM12=0)" >&2
   exit 2
@@ -140,7 +154,10 @@ if [ -n "$ablate_file" ] || [ -n "$steer_spec" ]; then
   for it in "${steer_items[@]}"; do edit_dirs+=("$(dirname "${it%:*}")"); done
   for d in $(printf '%s\n' "${edit_dirs[@]}" | sort -u); do docker_args+=(-v "$d:$d:ro"); done
 fi
-if [ ${#patches[@]} -gt 0 ]; then
+if [ -n "$vocab_file" ]; then
+  docker_args+=(-v "$(dirname "$vocab_file"):$(dirname "$vocab_file"):ro" -e "GB10_DRAFT_VOCAB=$vocab_file")
+fi
+if [ ${#patches[@]} -gt 0 ] || [ -n "$vocab_file" ]; then
   docker_args+=(-v "$GIGA_ROOT/patches:/gb10-patches:ro" -e "GB10_PATCHES=${patches[*]}" --entrypoint bash)
 else
   docker_args+=(--entrypoint sglang)
@@ -163,7 +180,8 @@ args=(
 [ -n "$DSA_PREFILL" ] && args+=(--dsa-prefill-backend "$DSA_PREFILL")
 [ -n "$DSA_DECODE" ] && args+=(--dsa-decode-backend "$DSA_DECODE")
 case "$STRATEGY" in
-  mtp) args+=(--speculative-algorithm EAGLE --speculative-num-steps "$MTP_STEPS"
+  mtp) [ -n "$vocab_file" ] && args+=(--speculative-token-map /tmp/gb10-draft-vocab.pt)
+       args+=(--speculative-algorithm EAGLE --speculative-num-steps "$MTP_STEPS"
               --speculative-eagle-topk 1 --speculative-num-draft-tokens "$MTP_DRAFT_TOKENS") ;;
   dflash2) docker_args+=(-v "$DRAFT_DIR:$DRAFT_DIR:ro")
            args+=(--speculative-algorithm DFLASH --speculative-dflash-block-size "$DFLASH_BLOCK"
@@ -182,7 +200,7 @@ esac
 [ -n "$EXTRA_ARGS" ] && args+=($EXTRA_ARGS)
 
 case "$STRATEGY" in
-  mtp) spec="MTP ($MTP_STEPS steps, $MTP_DRAFT_TOKENS verified)" ;;
+  mtp) spec="MTP ($MTP_STEPS steps, $MTP_DRAFT_TOKENS verified${vocab_file:+, draft vocab $vocab_n ids})" ;;
   dflash2) spec="DFlash2 (block $DFLASH_BLOCK, draft attention $DRAFT_ATTENTION_BACKEND)" ;;
   *) spec="no draft" ;;
 esac
@@ -198,8 +216,9 @@ echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
 echo "think   reasoning on by default$([ "$PATCH_THINKING" = 1 ] && echo "; enable_thinking=false -> reasoning=false (patch)")"
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
 echo
-if [ ${#patches[@]} -gt 0 ]; then
+if [ ${#patches[@]} -gt 0 ] || [ -n "$vocab_file" ]; then
+  # the token map: SGLang reads a torch.save'd list (spec_utils.load_token_map)
   exec docker run "${docker_args[@]}" "$ref" -c \
-    'export PYTHONPATH=/gb10-patches${PYTHONPATH:+:$PYTHONPATH}; for p in $GB10_PATCHES; do out=$(python3 "/gb10-patches/$p") || exit 1; echo "patch $p: $out"; done; exec sglang "$@"' bash "${args[@]}"
+    'export PYTHONPATH=/gb10-patches${PYTHONPATH:+:$PYTHONPATH}; for p in $GB10_PATCHES; do out=$(python3 "/gb10-patches/$p") || exit 1; echo "patch $p: $out"; done; if [ -n "$GB10_DRAFT_VOCAB" ]; then python3 -c "import json, sys, torch; ids = [int(i) for i in json.load(open(sys.argv[1]))[\"ids\"]]; torch.save(ids, sys.argv[2]); print(\"draft vocab:\", len(ids), \"ids from\", sys.argv[1])" "$GB10_DRAFT_VOCAB" /tmp/gb10-draft-vocab.pt || exit 1; fi; exec sglang "$@"' bash "${args[@]}"
 fi
 exec docker run "${docker_args[@]}" "$ref" "${args[@]}"
