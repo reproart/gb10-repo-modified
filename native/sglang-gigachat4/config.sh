@@ -67,6 +67,17 @@ DRAFT_DIR="${DRAFT_DIR:-$MODEL_DIR/dflash_draft}"
 # The draft's dense MLA attention (the cookbook's flashinfer). Unknown on SM121.
 DRAFT_ATTENTION_BACKEND="${DRAFT_ATTENTION_BACKEND:-flashinfer}"
 
+# Draft vocabulary (MTP only): SGLang's --speculative-token-map, the MTP draft
+# scoring only these ids instead of the head's 128K rows (0.65 GB of BF16 read per
+# draft step, ~3 ms; 3 steps a round). The target verifies against the full
+# vocabulary, so answers do not change; a token outside the list just cannot be
+# drafted. Build the list from this model's own answers, with the server up:
+#   python3 ../bench/draft_vocab.py --tokenizer $MODEL_DIR/tokenizer.json \
+#     --out draft-vocab-{n}.json --n 16384 32768 65536
+# then DRAFT_VOCAB=1 (draft-vocab-32768.json here) or DRAFT_VOCAB=<file.json>.
+DRAFT_VOCAB="${DRAFT_VOCAB:-}"
+DRAFT_VOCAB_DEFAULT="${DRAFT_VOCAB_DEFAULT:-$GIGA_ROOT/draft-vocab-32768.json}"
+
 # DSA on GB10. SGLang's defaults for SM12x are SM90 / SM100 kernels; its one
 # sparse MLA kernel for SM120/SM121 (FlashInfer's, flashinfer_sparse_mla) is
 # gated to GLM with an FP8 KV cache. DSA_SM12=1 opens that path to GigaChat 4
