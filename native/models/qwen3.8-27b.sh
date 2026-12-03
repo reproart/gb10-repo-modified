@@ -276,7 +276,16 @@ ABLATE_AT="${ABLATE_AT:-output}"
 # Loading is strict (--lora-strict-loading; LORA_STRICT=0 turns it off): an
 # adapter whose names or shapes do not match fails the boot instead of serving
 # the stock model under its name.
-# Unmeasured on GB10 so far (bench/lora_check.py is the check).
+# Measured (2026-12-03, bench/perf.py, single stream, one server with
+# LORA=ablit): stock requests 89.7 tok/s code / 21.6 Russian prose against 87.5 /
+# 22.4 from a server without LORA (no cost for them); ":ablit" 81.9 / 20.0
+# (-9% / -7%, the same accept_len on code: the LoRA kernels, ~10 ms a step).
+# But ablit as a LoRA refused prompts that ABLATE=1 (the hooks) answers: on this
+# checkpoint the MLPs are NVFP4 W4A4 (activations quantized too), and an adapter
+# computed from the BF16 weights cancels the BF16 product, not what the FP4 GEMM
+# wrote; the hooks project the stream itself. For abliteration use ABLATE=1
+# (with LORA=... for other adapters: they compose); LORA=ablit is for a
+# BF16 / FP8 base (unchecked there).
 LORA="${LORA:-}"
 LORA_ABLIT_DIR="${LORA_ABLIT_DIR:-$(dirname "$ABLATE_VECTORS")}"
 # Rank buffers are sized for the largest adapter at boot (inferred from the

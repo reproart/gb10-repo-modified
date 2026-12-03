@@ -767,7 +767,13 @@ on, SGLang's fused SiLU + FP4-quantize before `down_proj` is off (the LoRA
 wrapper cannot take its packed FP4 input), and loading is strict.
 `bench/lora_check.py` checks the routing, compares answers with the stock
 model's and measures decode per adapter. `models/qwen3.8-27b.sh` has the
-details. Unmeasured on GB10.
+details. Measured (2026-12-03): with `LORA=ablit` on, stock requests decode as
+without it (89.7 / 21.6 tok/s code / Russian prose against 87.5 / 22.4); an
+`:ablit` request 81.9 / 20.0 (-9% / -7%). But the LoRA form of the
+abliteration refused prompts the hooks (`ABLATE=1`) answer: RadixArk's MLPs are
+W4A4 NVFP4, and a delta computed from the BF16 weights does not cancel what
+the FP4 GEMM wrote. Abliterate with `ABLATE=1`; it composes with `LORA=` for
+other adapters.
 
 ### Ornith 1.5 35B-A3B
 

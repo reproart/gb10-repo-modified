@@ -19,7 +19,9 @@ What the columns mean (and the traps they avoid):
     speculative draft that cannot propose some tokens (vllm-flash-ar's reduced
     draft vocabulary: English/code ids by default) loses acceptance only on
     text made of them. A row whose answers are not Russian is flagged.
-    `--only decode decode-ru` runs both. 2c decodes the same request in English
+    `--only decode decode-ru` runs both. `--thinking` runs 2, 2b and 2c with
+    thinking on: what is timed is then mostly the reasoning, which a draft
+    trained on reasoning traces may predict better than a direct answer. 2c decodes the same request in English
     (common.EN_PROMPT): prose against prose, so 2b against 2c is what the
     language costs the draft, 2c against 2 what prose costs it against code.
   * queue: time spent waiting for admission, from the engine's queue-time
@@ -136,14 +138,16 @@ def ttft_probe(n=5):
           f"min {min(vals) * 1000:.0f}   max {max(vals) * 1000:.0f}\n")
 
 
-def single_stream(n=5, max_tokens=700, prompt=CODE_PROMPT, what="code", number="2", russian=False):
-    print(f"## {number}. Single-stream decode ({what}, thinking off, up to {max_tokens} tokens)")
+def single_stream(n=5, max_tokens=700, prompt=CODE_PROMPT, what="code", number="2", russian=False,
+                  thinking=False):
+    print(f"## {number}. Single-stream decode ({what}, thinking {'on' if thinking else 'off'}, "
+          f"up to {max_tokens} tokens)")
     rows = []
     s0 = sidecar(settle=True)
     with GpuWatch() as gpu:
         for _ in range(n):
             m0 = metrics()
-            r = chat(prompt, max_tokens, stream=True)
+            r = chat(prompt, max_tokens, stream=True, thinking=thinking)
             rows.append((r, spec_summary(m0, metrics())))
     for r, spec in rows:
         print(f"   {r['completion_tokens']:>4} tok  decode {_fmt(decode_rate(r), '.1f')} tok/s  "
@@ -153,7 +157,7 @@ def single_stream(n=5, max_tokens=700, prompt=CODE_PROMPT, what="code", number="
     if any(bad):
         print(f"   !! {sum(map(bool, bad))} of {len(rows)} answers look broken: {next(b for b in bad if b)}"
               " — these speeds are of garbage; check the server before anything else")
-    if russian:
+    if russian and not thinking:  # the reasoning may be in English
         shares = [cyrillic_share(r["content"]) for r, _ in rows]
         if min(shares) < 0.8:
             print(f"   !! an answer is not in Russian ({min(shares):.0%} Cyrillic letters): this row "
@@ -408,6 +412,9 @@ def main():
                                                   "concurrency", "prefill", "interference"],
                     help="run only these sections (warmup alone: prime a freshly started server; "
                          "decode = code, decode-ru = Russian prose, decode-en = the same in English)")
+    ap.add_argument("--thinking", action="store_true",
+                    help="decode sections (2, 2b, 2c) with thinking on: the first 700 tokens, "
+                         "mostly reasoning, are what is timed (default off)")
     ap.add_argument("--no-warmup", action="store_true",
                     help="skip the warmup pass (measure first-use JIT stalls on purpose)")
     args = ap.parse_args()
@@ -430,9 +437,11 @@ def main():
         warmup(args.levels)
     sections = {
         "ttft": ttft_probe,
-        "decode": single_stream,
-        "decode-ru": lambda: single_stream(3, prompt=RU_PROMPT, what="Russian prose", number="2b", russian=True),
-        "decode-en": lambda: single_stream(3, prompt=EN_PROMPT, what="English prose", number="2c"),
+        "decode": lambda: single_stream(thinking=args.thinking),
+        "decode-ru": lambda: single_stream(3, prompt=RU_PROMPT, what="Russian prose", number="2b", russian=True,
+                                           thinking=args.thinking),
+        "decode-en": lambda: single_stream(3, prompt=EN_PROMPT, what="English prose", number="2c",
+                                           thinking=args.thinking),
         "concurrency": lambda: concurrency(args.levels),
         "prefill": lambda: prefill(args.prefill),
         "interference": lambda: prefill_interference(args.interference_prompt,
