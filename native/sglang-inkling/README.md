@@ -160,6 +160,14 @@ On `OpenUncensored/Inkling-2-Mini-Uncensored` (merged from the LoRA, see
 streams, 678 at 48. The replies differ from the base model's, so the 12% on
 code is not a clean acceptance loss; prose and aggregate match the base.
 
+## LoRA
+
+Not in this image, nor in SGLang main on 2026-12-03: Inkling 2's model class
+(`models/inkling2.py`) declares no `supported_lora_modules` / `get_hidden_dim`
+(Inkling 1's does, for `qkvr` / `wo_ud`), so `--enable-lora` with an attention
+adapter stops in `get_hidden_dim` ("not implemented for wo_ud"). Serve adapters
+from `../vllm-inkling/` (`LORA=`), or merge them (below in that README).
+
 ## Reasoning effort and "thinking off"
 
 Neither engine renders Inkling's prompt from `chat_template.jinja`: SGLang

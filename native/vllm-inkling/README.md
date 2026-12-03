@@ -255,6 +255,31 @@ Notes: the container runs as root, so
 root-owned; the weights are mounted read-only (`MODEL_RO=0` if the loader
 wants to write beside them).
 
+## LoRA adapters per request (`LORA=`)
+
+This image's vLLM has LoRA for Inkling 2 (`vllm/models/inkling2/nvidia/lora.py`,
+upstream since the Inkling 2 Small commit of 2026-11-18): adapters on the
+attention projections (`wq_du`, `wr_du`, `gate_attn`, `attn_sink_proj`,
+`wk_dv`, `wv_dv`, packed into `qkvr`; `wo_ud`) under the checkpoint's own names
+(`model.llm.layers.N...`), and on the routed experts only when they are BF16
+(on this NVFP4 / MXFP8 checkpoint an expert adapter raises). The attention
+weights are BF16 in the release, so an adapter trained on a BF16 copy (the
+experts dequantized, everything else as shipped) applies to exactly the weights
+it was trained against. The DSpark draft runs without the adapter.
+
+```bash
+LORA="uncensored=/models/Inkling-2-Mini-Uncensored-LoRA" ./serve.sh
+# "model": "uncensored" -> the adapter, "inkling-2-mini" -> the base, one server
+GB10_MODEL=uncensored python3 ../bench/perf.py --only decode decode-ru
+```
+
+`LORA` takes space-separated `NAME=DIR` (each mounted read-only),
+`LORA_MAX_RANK` (default 16) the largest rank. Unmeasured; the OpenUncensored
+adapter below (rank 2, `wo_ud` of layers 4-23) is the first check, against its
+merged weights. SGLang's Inkling 2 (`../sglang-inkling/`, and SGLang main on
+2026-12-03) has no LoRA for this model: no `get_hidden_dim` for `wo_ud` /
+`kvqr`, so `--enable-lora` stops at startup there.
+
 ## Uncensored weights (OpenUncensored LoRA, merged)
 
 [OpenUncensored/Inkling-2-Mini-Uncensored-LoRA](https://huggingface.co/OpenUncensored/Inkling-2-Mini-Uncensored-LoRA)
