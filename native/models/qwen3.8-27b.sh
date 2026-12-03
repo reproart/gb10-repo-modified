@@ -251,6 +251,44 @@ esac
 ABLATE_ALPHA="${ABLATE_ALPHA:-1.0}"
 ABLATE_AT="${ABLATE_AT:-output}"
 
+# LoRA adapters on the target, chosen per request (SGLang's multi-LoRA).
+#   LORA=ablit ./serve.sh qwen3.8-27b             msuiche's abliteration as a rank-1
+#                                                 PEFT LoRA (the same download as
+#                                                 ABLATE_VECTORS, see there), name "ablit"
+#   LORA="ablit mine=/models/my-adapter" ./serve.sh qwen3.8-27b
+#                                                 several: NAME=DIR each, "ablit" alone
+#                                                 for LORA_ABLIT_DIR
+# A request picks one by its model id, "<served name>:<adapter>" (also
+# "qwen:ablit" with the alias); the plain name is the stock model, so one server
+# serves both. /v1/models lists the adapters (parent = the served name). The
+# adapter applies to the target only; the DFlash2 draft runs without it (SGLang
+# 0.5.21 allows LoRA with DFLASH / DSPARK / EAGLE, lora_hook.py), so, as with
+# ABLATE, accept_len may drop for an adapter that moves the model. Targets SGLang
+# has for this model (qwen3_5.py, supported_lora_modules): qkv_proj (q/k/v),
+# o_proj, GDN in_proj_qkvz and out_proj, gate_up_proj (gate/up), down_proj,
+# lm_head; train adapters on those (in_proj_ba / in_proj_a / in_proj_b are not).
+# Trained on the BF16 Qwen/Qwen3.8-27B, served over RadixArk's NVFP4: the base
+# layer runs its NVFP4 GEMM and the adapter's BF16 delta is added to its output.
+# With LoRA on, SGLang's fused SiLU + FP4-quant MLP path is turned off
+# (SGLANG_DISABLE_SILU_FP4_QUANT_FUSION=1): it hands down_proj a packed FP4
+# tuple, which the LoRA wrapper of down_proj cannot take (layers.py
+# RowParallelLinearWithLoRA); it costs the separate SiLU and quantize kernels.
+# Loading is strict (--lora-strict-loading; LORA_STRICT=0 turns it off): an
+# adapter whose names or shapes do not match fails the boot instead of serving
+# the stock model under its name.
+# Unmeasured on GB10 so far (bench/lora_check.py is the check).
+LORA="${LORA:-}"
+LORA_ABLIT_DIR="${LORA_ABLIT_DIR:-$(dirname "$ABLATE_VECTORS")}"
+# Rank buffers are sized for the largest adapter at boot (inferred from the
+# adapters); set it, with LORA_TARGETS, to load bigger ones later through
+# /load_lora_adapter.
+LORA_MAX_RANK="${LORA_MAX_RANK:-}"
+LORA_TARGETS="${LORA_TARGETS:-}"
+# csgmv (SGLang's default) or triton.
+LORA_BACKEND="${LORA_BACKEND:-csgmv}"
+LORA_STRICT="${LORA_STRICT:-1}"
+LORA_PATHS=()  # filled by lora_env (model_env)
+
 # Any other SGLang flags, appended last, so they override everything above.
 EXTRA_ARGS="${EXTRA_ARGS:-}"
 
@@ -299,6 +337,43 @@ fp8_side_env() {
   if [ "$FP8_SIDE" = 1 ] || [ "$FP8_DRAFT" = 1 ] || [ "$FP8_GEMM_TUNE" = exact ] || [ -n "$ABLATE_FILE" ]; then
     export PYTHONPATH="$ROOT/patches${PYTHONPATH:+:$PYTHONPATH}"
   fi
+  lora_env
+}
+
+# LORA -> LORA_PATHS (NAME=DIR ...), each checked for a PEFT adapter.
+lora_env() {
+  LORA_PATHS=()
+  case "$LORA" in ''|0) return 0 ;; esac
+  local item name dir
+  for item in ${LORA//,/ }; do
+    case "$item" in
+      ablit) name=ablit dir="$LORA_ABLIT_DIR" ;;
+      *=*) name="${item%%=*}" dir="${item#*=}" ;;
+      *) echo "LORA: '$item' is neither 'ablit' nor NAME=DIR" >&2; exit 1 ;;
+    esac
+    case "$name" in
+      ''|*:*|*/*) echo "LORA: bad adapter name '$name' (no ':' or '/')" >&2; exit 1 ;;
+    esac
+    if [ ! -f "$dir/adapter_config.json" ]; then
+      echo "LORA: no PEFT adapter (adapter_config.json) in $dir" >&2
+      [ "$name" = ablit ] && echo "  download it once: hf download msuiche/Qwen3.8-27B-abliterated-cyber-GLP-49 --revision 5f1be31cfde653f24fe74c71047433012b8ede9e --local-dir $dir" >&2
+      exit 1
+    fi
+    LORA_PATHS+=("$name=$dir")
+  done
+  # see LORA above: down_proj's LoRA wrapper cannot take the prequantized FP4 input
+  export SGLANG_DISABLE_SILU_FP4_QUANT_FUSION=1
+}
+
+# The LoRA flags (none without LORA).
+lora_args() {
+  [ "${#LORA_PATHS[@]}" -gt 0 ] || return 0
+  args+=(--enable-lora --lora-paths "${LORA_PATHS[@]}" --lora-backend "$LORA_BACKEND")
+  [ "$LORA_STRICT" = 1 ] && args+=(--lora-strict-loading)
+  [ -n "$LORA_MAX_RANK" ] && args+=(--max-lora-rank "$LORA_MAX_RANK")
+  # shellcheck disable=SC2086  # a list of module names
+  [ -n "$LORA_TARGETS" ] && args+=(--lora-target-modules ${LORA_TARGETS//,/ })
+  return 0
 }
 
 model_env() {
@@ -324,6 +399,7 @@ model_args() {
   [ "$PREFILL_CUDA_GRAPH" = 1 ] || args+=(--disable-prefill-cuda-graph)
   [ -n "$FP4_GEMM_BACKEND" ] && args+=(--fp4-gemm-backend "$FP4_GEMM_BACKEND")
   [ "$FP8_GEMM_TUNE" = heuristic ] && args+=(--flashinfer-autotune-skip-ops fp8_gemm)
+  lora_args
   return 0
 }
 
@@ -353,6 +429,7 @@ fp8_summary() {
   [ -n "$FP4_GEMM_BACKEND" ] && printf '; FP4 GEMM %s' "$FP4_GEMM_BACKEND"
   [ "$FP8_GEMM_TUNE" != stock ] && printf '; FP8 GEMM tactics %s' "$FP8_GEMM_TUNE"
   [ -n "$ABLATE_FILE" ] && printf '; ablation %s alpha %s at layer %s' "$(basename "$ABLATE_FILE")" "$ABLATE_ALPHA" "$ABLATE_AT"
+  [ "${#LORA_PATHS[@]}" -gt 0 ] && printf '; LoRA %s (model id <name>:<adapter>; fused SiLU+FP4 off)' "$(printf '%s ' "${LORA_PATHS[@]%%=*}" | sed 's/ $//')"
   return 0
 }
 

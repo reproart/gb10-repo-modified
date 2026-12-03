@@ -754,6 +754,21 @@ the post-layer residual stream over RadixArk's NVFP4 (`models/qwen3.8-27b.sh`
 has the download and the caveats): 83.6 tok/s single-stream against 93.8,
 as stock at 8-16 streams.
 
+**LoRA adapters, chosen per request.** `LORA=ablit ./serve.sh qwen3.8-27b`
+serves msuiche's same abliteration as a rank-1 PEFT LoRA (`o_proj`, GDN
+`out_proj`, `down_proj` of layers 1-63; the files come with the GGUF
+download) next to the stock model: `"model": "qwen3.8-27b-sglang:ablit"` gets
+the adapter, the plain name the stock model, one server for both.
+`LORA="ablit mine=/models/my-adapter"` adds your own (trained on the BF16
+`Qwen/Qwen3.8-27B`; SGLang 0.5.21 takes `q/k/v_proj`, `o_proj`,
+`in_proj_qkvz`, `out_proj`, `gate/up_proj`, `down_proj` on this model). The
+adapter runs on the target only; the DFlash2 draft does not see it. With LoRA
+on, SGLang's fused SiLU + FP4-quantize before `down_proj` is off (the LoRA
+wrapper cannot take its packed FP4 input), and loading is strict.
+`bench/lora_check.py` checks the routing, compares answers with the stock
+model's and measures decode per adapter. `models/qwen3.8-27b.sh` has the
+details. Unmeasured on GB10.
+
 ### Ornith 1.5 35B-A3B
 
 [`models/ornith-1.5-35b.sh`](models/ornith-1.5-35b.sh): a Qwen3.5-35B-A3B
@@ -1171,7 +1186,7 @@ scripts/       00-check-host · 01-install · serve-sglang · install-service ·
                mem-watch: a line a minute on what holds the memory (for earlyoom kills)
                build-manifest · lib/config.sh (shared defaults)
 requirements/  one lock per SGLang version (sglang-<ver>-<arch>-py<py>.txt) · constraints-cuda130.txt
-bench/         common.py · perf.py · longctx.py · profile_decode.py (GPU time per kernel group; --prefill N)
+bench/         common.py · perf.py · longctx.py · profile_decode.py (GPU time per kernel group; --prefill N) · lora_check.py (LoRA adapters: routing, answers, speed)
                consistency.py (tool-call examples, greedy determinism, prefix-cache hits) · answers.py
 results/       RESULTS.md: all measurements (Docker build)
                BUILD-MANIFEST.md: the build behind them
