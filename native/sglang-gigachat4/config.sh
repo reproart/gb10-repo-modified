@@ -74,8 +74,11 @@ DRAFT_ATTENTION_BACKEND="${DRAFT_ATTENTION_BACKEND:-flashinfer}"
 # drafted. Build the list from this model's own answers, with the server up:
 #   python3 ../bench/draft_vocab.py --tokenizer $MODEL_DIR/tokenizer.json \
 #     --out draft-vocab-{n}.json --n 16384 32768 65536
-# then DRAFT_VOCAB=1 (draft-vocab-32768.json here) or DRAFT_VOCAB=<file.json>.
-DRAFT_VOCAB="${DRAFT_VOCAB:-}"
+# DRAFT_VOCAB=auto (default): draft-vocab-32768.json here when it exists and
+# STRATEGY=mtp, else no list (a note says how to build it). 1: that file, required.
+# <file.json>: another list. 0: off. Measured with a 32K list: +9% code, +8% / +6%
+# Russian / English prose (README).
+DRAFT_VOCAB="${DRAFT_VOCAB:-auto}"
 DRAFT_VOCAB_DEFAULT="${DRAFT_VOCAB_DEFAULT:-$GIGA_ROOT/draft-vocab-32768.json}"
 
 # DSA on GB10. SGLang's defaults for SM12x are SM90 / SM100 kernels; its one
