@@ -967,7 +967,10 @@ Russian paragraph that takes Qwen3.8 72; noncommercial license) in
 the model is in SGLang main, not in a release, and the nightly wheels are
 x86_64 only. Two container patches: SGLang's SM120/SM121 sparse MLA kernel,
 gated to GLM, opened to GigaChat 4 (same MLA geometry as DeepSeek), and
-`enable_thinking` mapped to the template's own `reasoning` switch. Unmeasured.
+`enable_thinking` mapped to the template's own `reasoning` switch. Measured
+(2026-12-03, MTP, one stream): 58.7 tok/s code, 43.3 Russian prose, 40.8
+English prose; DFlash2 is 2-3x slower here (a step costs ~175 ms), not
+diagnosed yet.
 
 ## Ling-3.2-air on vLLM: `vllm-ling/`
 

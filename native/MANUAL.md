@@ -63,7 +63,7 @@
 | `vllm-b12x/` | Qwen3.8-Flash-Next-FP4-Local (QAD от NVIDIA), vLLM в Docker | ~96 ГиБ | 61.0 (MTP 3) | измерена, качество не сравнивали |
 | `sglang-inkling/` | Inkling-2-Mini 26B MoE (3.4B акт., 5.4B с петлёй), картинки, драфт DFlash2 (или встроенный DSpark), SGLang в Docker | ~19 ГиБ | 74,5 код / 39,2 русский | измерена, HumanEval 159/164 |
 | `vllm-inkling/` | та же Inkling-2-Mini, те же веса, vLLM в Docker (для сравнения движков) | те же ~18 ГиБ | 50 код / 20 русский | измерена, HumanEval 98.2% (161/164, с оговорками) |
-| `sglang-gigachat4/` | GigaChat 4 37B MoE (4B акт.), GDN + MLA/DSA, FP8, драфты MTP и DFlash2, русский токенизатор; некоммерческая лицензия; SGLang nightly в Docker | ~41 ГБ | | не измерена |
+| `sglang-gigachat4/` | GigaChat 4 37B MoE (4B акт.), GDN + MLA/DSA, FP8, драфты MTP и DFlash2, русский токенизатор; некоммерческая лицензия; SGLang nightly в Docker | ~41 ГБ | 58,7 код / 43,3 русский (MTP; русский в токенах Qwen ≈ 49,5) | измерена скорость, качество не сравнивали |
 | `vllm-ling/` | Ling-3.2-air 124B MoE (5.5B акт.), картинки и видео, эксперты NVFP4 W4A16, vLLM в Docker | ~73 ГиБ | 42.3 с MTP (`SPEC_TOKENS=1`), 22.7 без; 296 суммарно на 24 с MTP | измерена, HumanEval 93.9% без размышлений, 98.2% с ними |
 | `vllm-ernie/` | ERNIE 5.5 Flash Preview 280B MoE (14B акт.), MXFP4 + FP8, DSpark, **на двух Spark**, vLLM 0.32 + vLLM-ERNIE в Docker | ~80 ГиБ на каждом | 84 код / 43 текст у автора рантайма | ещё не запускали |
 | `vllm-flash-ar/` | Qwen3.8-Flash-Next, int4 AutoRound (Intel) + int8 голова + FP8, vLLM в Docker | ~67 + ~49 ГиБ (таблица) | 65.8 (MTP 3), 259 суммарно на 8 | измерена в рецепте, долго в работе |
@@ -812,7 +812,12 @@ python3 ../bench/perf.py --only decode decode-ru decode-en
 - Если ядро не подойдёт (ошибка при старте или мусор в ответах):
   `DSA_SM12=0 DSA_PREFILL=tilelang DSA_DECODE=tilelang ./serve.sh`. Какие
   ядра выбраны, видно в логе: `Set DSA backends ...`.
-- Пока не измерена.
+- Замер (2026-12-03, один поток, без рассуждений): с MTP 58.7 ток/с на коде,
+  43.3 на русском, 40.8 на английском. Русский черновику не дороже
+  английского, а токенов на тот же текст на 13% меньше, чем у Qwen: по
+  скорости русского текста вровень с Flash-Next и вдвое быстрее 27B. DFlash2
+  угадывает больше, но шаг у него втрое дороже (28.4 / 14.6 / 12.3) — пока
+  не разобрались почему; по умолчанию MTP.
 
 ### 4.12. DeepSeek-V4.1-Flash-1017 на двух Spark (TensorFold)
 

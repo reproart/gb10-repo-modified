@@ -66,4 +66,25 @@ value wins. Both were also applied once to the full daba845f sources.
    (`DRAFT_ATTENTION_BACKEND=flashinfer`, the cookbook's) on SM121.
 5. **Memory.** `MEM_FRACTION=0.75` (41 GB of weights); the 27B runs 0.80-0.85.
 
-Unmeasured.
+## Measured
+
+2026-12-03, `../bench/perf.py --only decode decode-ru decode-en` (single stream,
+temperature 0, thinking off, 700 tokens), one boot each, defaults otherwise
+(`DSA_SM12=1`, FP8 KV, `max_running_requests` 48 as SGLang chose):
+
+| | MTP (3 steps, 4 verified; default) | DFlash2 (block 8) |
+|---|---:|---:|
+| Code | **58.7 tok/s**, 2.9-3.3 a step | 28.4, 4.75-5.6 a step |
+| Russian prose | **43.3**, 2.1-2.4 a step | 14.6, 2.4-2.7 a step |
+| English prose | **40.8**, 2.2-2.4 a step | 12.3, 2.3 a step |
+
+- The SM12 sparse MLA path serves the model: the answers are coherent, the
+  Russian ones in Russian (`perf.py` checks both).
+- Russian costs the draft nothing against English (MTP 2.1-2.4 tokens a step on
+  both), unlike Qwen3.8-27B's DFlash2 (2.3 against 2.8); prose against code
+  is the drop, as everywhere. In text: 63 GigaChat tokens hold what takes
+  Qwen3.8 72, so 43.3 tok/s is ~49.5 Qwen-token/s of Russian, level with
+  Flash-Next (~50) and twice Qwen3.8-27B (22).
+- DFlash2 accepts more (5 a step on code) but a step takes ~175-180 ms against
+  MTP's ~52: something on its path is slow on GB10 (the draft's own weights,
+  ~1 GB in BF16, are a few ms). Not diagnosed yet; MTP is the default.
