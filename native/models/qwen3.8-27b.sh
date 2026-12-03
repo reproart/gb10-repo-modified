@@ -58,7 +58,8 @@ MTP_DRAFT_TOKENS="${MTP_DRAFT_TOKENS:-4}"
 case "$SPEC" in
   dflash) ;;
   mtp) DRAFT_DIR="" ;;
-  *) echo "SPEC must be dflash or mtp, not '$SPEC'" >&2; exit 2 ;;
+  dspark) echo "SPEC=dspark: RadixArk's DSpark draft is its own profile: ./serve.sh qwen3.8-27b-dspark" >&2; exit 2 ;;
+  *) echo "SPEC must be dflash or mtp, not '$SPEC' (DSpark: ./serve.sh qwen3.8-27b-dspark)" >&2; exit 2 ;;
 esac
 # flashinfer with DFlash2, as measured. MTP takes triton, as on Ornith, where
 # flashinfer + MTP rejected every proposal (accept_len 1.00; on a checkpoint
