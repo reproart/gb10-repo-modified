@@ -61,6 +61,7 @@ model (no ABLATE / STEER), MTP:
 |---|---:|---:|
 | reasoning off (`enable_thinking=false` -> `reasoning=false`) | 87.8% (144/164, 20 wrong answers) | ~107 a problem |
 | reasoning on (`think-medium`) | 97.0% (159/164; 97.5% without the one truncated at 16,384) | ~900 a problem |
+| reasoning on (`think`) | **98.8%** (162/164: /116, /145 wrong) | ~890 a problem; 1,297 s at 4 streams |
 
 As the card has it: the instant mode is much weaker (its LiveCodeBench 52
 against 85 with reasoning, GPQA 55 against 70); with reasoning it is level
@@ -88,7 +89,7 @@ fills up by BPE order, and reports the coverage on held-out prompts.
 ./serve.sh                                     # once, to build it
 python3 ../bench/draft_vocab.py --tokenizer /models/ai-sage/GigaChat4-37B-A4B/tokenizer.json \
   --out draft-vocab-{n}.json --n 16384 32768 65536
-DRAFT_VOCAB=1 ./serve.sh                       # draft-vocab-32768.json here
+./serve.sh                                     # DRAFT_VOCAB=auto: draft-vocab-32768.json here if it exists
 DRAFT_VOCAB=draft-vocab-16384.json ./serve.sh
 ```
 

@@ -71,8 +71,17 @@ done
 steer_spec=$(IFS=,; echo "${steer_items[*]}")
 
 vocab_file=""
+vocab_note=""
 case "$DRAFT_VOCAB" in
   ''|0) ;;
+  auto)
+    if [ "$STRATEGY" = mtp ]; then
+      if [ -f "$DRAFT_VOCAB_DEFAULT" ]; then
+        vocab_file="$DRAFT_VOCAB_DEFAULT"
+      else
+        vocab_note="no $(basename "$DRAFT_VOCAB_DEFAULT") here: the draft scores the full vocabulary (+6-9% with a list; see DRAFT_VOCAB in config.sh)"
+      fi
+    fi ;;
   1) vocab_file="$DRAFT_VOCAB_DEFAULT" ;;
   *) vocab_file="$DRAFT_VOCAB" ;;
 esac
@@ -212,6 +221,7 @@ echo "dsa     $([ "$DSA_SM12" = 1 ] && echo "SM12 FP8 sparse MLA path (patch)" |
   "prefill ${DSA_PREFILL:-auto}, decode ${DSA_DECODE:-auto} (the boot log says which: 'Set DSA backends')"
 [ -n "$ablate_file" ] && echo "ablate  $ablate_file, alpha $ABLATE_ALPHA (log: GB10_ABLATE ... fingerprint)"
 [ -n "$steer_spec" ] && echo "steer   $steer_spec"
+[ -n "$vocab_note" ] && echo "note    $vocab_note"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
 echo "think   reasoning on by default$([ "$PATCH_THINKING" = 1 ] && echo "; enable_thinking=false -> reasoning=false (patch)")"
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
