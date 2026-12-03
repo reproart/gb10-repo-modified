@@ -27,6 +27,8 @@
 - **vLLM в Docker** (`vllm-inkling/`) — та же Inkling-2-Mini на vLLM, для
   сравнения движков.
 - **vLLM в Docker** (`vllm-ling/`) — Ling-3.2-air (NVFP4 W4A16).
+- **SGLang в Docker** (`sglang-gigachat4/`) — GigaChat 4 37B-A4B от Сбера:
+  модель есть в main SGLang, но не в релизе, поэтому ночной образ LMSYS.
 - **vLLM в Docker на двух Spark** (`vllm-ernie/`) — ERNIE 5.5 Flash Preview, с рантаймом jjang-ai или без.
 - **vLLM в Docker** (`vllm-flash-ar/`) — Flash-Next в int4 AutoRound от Intel
   (рецепт blazux → Saren-Arterius, ваша копия).
@@ -61,6 +63,7 @@
 | `vllm-b12x/` | Qwen3.8-Flash-Next-FP4-Local (QAD от NVIDIA), vLLM в Docker | ~96 ГиБ | 61.0 (MTP 3) | измерена, качество не сравнивали |
 | `sglang-inkling/` | Inkling-2-Mini 26B MoE (3.4B акт., 5.4B с петлёй), картинки, драфт DFlash2 (или встроенный DSpark), SGLang в Docker | ~19 ГиБ | 74,5 код / 39,2 русский | измерена, HumanEval 159/164 |
 | `vllm-inkling/` | та же Inkling-2-Mini, те же веса, vLLM в Docker (для сравнения движков) | те же ~18 ГиБ | 50 код / 20 русский | измерена, HumanEval 98.2% (161/164, с оговорками) |
+| `sglang-gigachat4/` | GigaChat 4 37B MoE (4B акт.), GDN + MLA/DSA, FP8, драфты MTP и DFlash2, русский токенизатор; некоммерческая лицензия; SGLang nightly в Docker | ~41 ГБ | | не измерена |
 | `vllm-ling/` | Ling-3.2-air 124B MoE (5.5B акт.), картинки и видео, эксперты NVFP4 W4A16, vLLM в Docker | ~73 ГиБ | 42.3 с MTP (`SPEC_TOKENS=1`), 22.7 без; 296 суммарно на 24 с MTP | измерена, HumanEval 93.9% без размышлений, 98.2% с ними |
 | `vllm-ernie/` | ERNIE 5.5 Flash Preview 280B MoE (14B акт.), MXFP4 + FP8, DSpark, **на двух Spark**, vLLM 0.32 + vLLM-ERNIE в Docker | ~80 ГиБ на каждом | 84 код / 43 текст у автора рантайма | ещё не запускали |
 | `vllm-flash-ar/` | Qwen3.8-Flash-Next, int4 AutoRound (Intel) + int8 голова + FP8, vLLM в Docker | ~67 + ~49 ГиБ (таблица) | 65.8 (MTP 3), 259 суммарно на 8 | измерена в рецепте, долго в работе |
@@ -775,6 +778,41 @@ cp config.local.sh.example config.local.sh   # адреса пары, если �
 ./serve.sh                                   # рантайм, 1M контекст, DSpark
 PROFILE=stock ./serve.sh                     # без патчей
 ```
+
+### 4.11e. GigaChat 4 37B-A4B на SGLang (Docker)
+
+Модель Сбера: MoE на 37B параметров, из них 4B активных, гибрид из 24 слоёв
+Gated DeltaNet и 8 слоёв MLA с разреженным вниманием DeepSeek (DSA),
+контекст 1M, режимы с рассуждениями и без в одном чекпойнте. Веса FP8,
+~41 ГБ, драфты MTP и DFlash2 в том же репозитории. Токенизатор русский: на
+русский абзац уходит 63 токена против 72 у Qwen3.8. **Лицензия
+некоммерческая** — только для себя, исследований и проверок. В релизе SGLang
+модели нет (есть в main с 26 ноября), колёса nightly только под x86_64,
+поэтому запуск — в ночном образе LMSYS
+`lmsysorg/sglang:nightly-dev-cu13-20261203-daba845f`, закреплённом в
+`image.lock` (подробно — [`sglang-gigachat4/README.md`](sglang-gigachat4/README.md)).
+
+```bash
+cd sglang-gigachat4
+../scripts/mem-prep.sh idle && $HF download ai-sage/GigaChat4-37B-A4B \
+  --revision 1b4ca599016ae8171b67e288811146219c93eea7 \
+  --local-dir /models/ai-sage/GigaChat4-37B-A4B
+./pull.sh                     # образ (~16 ГБ), дайджест уже в image.lock
+./serve.sh                    # драфт MTP, рецепт карточки; Ctrl-C останавливает
+STRATEGY=dflash2 ./serve.sh   # драфт DFlash2 из того же скачивания
+python3 ../bench/perf.py --only decode decode-ru decode-en
+```
+
+- Два патча применяются в контейнере при каждом старте. Первый открывает
+  GigaChat 4 ядро разреженного MLA для GB10 (sm_120/121): в SGLang оно
+  разрешено только моделям GLM, а геометрия внимания у GigaChat 4 та же, что
+  у DeepSeek, под которую ядро и писалось; KV-кэш при этом FP8. Второй
+  связывает `enable_thinking` с переключателем шаблона `reasoning`: иначе
+  «thinking off» от клиента и от `bench/` ничего не выключал.
+- Если ядро не подойдёт (ошибка при старте или мусор в ответах):
+  `DSA_SM12=0 DSA_PREFILL=tilelang DSA_DECODE=tilelang ./serve.sh`. Какие
+  ядра выбраны, видно в логе: `Set DSA backends ...`.
+- Пока не измерена.
 
 ### 4.12. DeepSeek-V4.1-Flash-1017 на двух Spark (TensorFold)
 
