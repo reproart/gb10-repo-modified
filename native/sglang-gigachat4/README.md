@@ -121,6 +121,21 @@ temperature 0, thinking off, 700 tokens), one boot each, defaults otherwise
 | Russian prose | **43.3**, 2.1-2.4 a step | 14.6, 2.4-2.7 a step |
 | English prose | **40.8**, 2.2-2.4 a step | 12.3, 2.3 a step |
 
+MTP depth (2026-12-03, same bench, one boot each):
+
+| `MTP_STEPS` / `MTP_DRAFT_TOKENS` | 2 / 3 | **3 / 4** (default) | 5 / 6 |
+|---|---:|---:|---:|
+| Code | 55.9 (2.6-2.7 a step) | **58.7** (2.9-3.3) | 52.0 (3.6-4.3) |
+| Russian prose | **44.8** (2.1-2.2) | 43.3 (2.1-2.4) | 33.3 (2.2-2.4) |
+| English prose | **43.2** (1.8-2.1) | 40.8 (2.2-2.4) | 30.9 (2.0-2.4) |
+| A step | ~47 ms | ~52 ms | ~70-77 ms |
+
+A deeper draft buys code a little acceptance and prose none, and each draft
+step costs ~5-12 ms: among it the head, 128K x 2560 BF16 (~0.65 GB) read again
+per step. 2 / 3 is 3-6% faster on prose and 5% slower on code; the default
+stays the card's 3 / 4. A draft-vocabulary shortlist (as `../vllm-flash-ar/`'s
+DRAFT_VOCAB) would cut the head's share.
+
 - The SM12 sparse MLA path serves the model: the answers are coherent, the
   Russian ones in Russian (`perf.py` checks both).
 - Russian costs the draft nothing against English (MTP 2.1-2.4 tokens a step on
