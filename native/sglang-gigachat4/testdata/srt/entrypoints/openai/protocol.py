@@ -1,3 +1,4 @@
+# ruff: noqa - a verbatim excerpt, not a module
 # Excerpt of SGLang daba845f (2026-12-02) python/sglang/srt/entrypoints/openai/protocol.py,
 # lines 1199-1253 (ChatCompletionRequest.normalize_reasoning_inputs), for ../test_patches_cpu.py.
 class ChatCompletionRequest:

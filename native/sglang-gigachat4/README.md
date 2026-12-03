@@ -52,6 +52,49 @@ both SM12 gates, GLM still does, other models, BF16 KV and other GPU
 generations still do not; the validator sets `reasoning` and a request's own
 value wins. Both were also applied once to the full daba845f sources.
 
+## Abliteration and control vectors (`ABLATE`, `STEER`)
+
+`patches/gb10_gigachat4_edit.py`, hooked into SGLang's `GigaChat4ForCausalLM` by
+`patches/sglang_gigachat4_edit_hook.py` when either is set. The weights stay as
+they are; the hooks act on what the FP8 model computes, for every request of
+the server. The MTP / DFlash2 draft is not edited (its acceptance may drop).
+
+```bash
+ABLATE=1 ./serve.sh                          # kabachuha's Lucid edit (download: config.sh)
+STEER=optimism:1.5 ./serve.sh                # a pole of kabachuha's control vectors, + its debias at 1.0
+ABLATE=1 STEER=simple:1.0 ./serve.sh         # both
+STEER=/path/a.gguf:1.0,/path/b.gguf:0.5 ./serve.sh
+```
+
+- **ABLATE**: a [Lucid](https://github.com/fakerybakery/lucid) edit file
+  (`.npz`: a direction per layer, strengths for attention / shared expert /
+  routed experts, the post-norm gains). Lucid's edit is `W' = W - s P P^T W` on
+  each writer, `P = orth(g * Q)` with the sandwich norm's gain `g`; the hooks
+  do the same to the writer's output, `y' = y - s P (P^T y)`: the attention
+  output before its post-norm, the shared expert's output, and the routed
+  experts' sum (SGLang adds the routed sum into the shared expert's tensor, so
+  the hook takes the shared part off before projecting the routed one).
+  Projecting the computed output leaves no residue from the FP8 rounding, which
+  a LoRA computed on BF16 weights would (the 27B's `LORA=ablit` did). The log
+  prints Lucid's fingerprint; kabachuha's edit is `60f8aabf82092cf7` (its card:
+  refusals 267 -> 10 of 300, KL 0.11; strengths 0.81-6.88 on attention,
+  0.55-0.92 shared, 3.41-3.70 routed, layers 8-31). `ABLATE_ALPHA` scales them.
+- **STEER**: llama.cpp control vectors (`direction.<layer>`), added to the
+  residual stream after their layer as `--control-vector-scaled` does: to the
+  stream's written residual, before the next boundary adds the layer's
+  post-normed contribution, so the vector enters once and unnormalised.
+  [kabachuha's set](https://huggingface.co/kabachuha/GigaChat4-37B-A4B-control-vectors)
+  (CC-BY-4.0, layers 1-30): optimism / nihilism, compassion / sadism, empathy /
+  sociopathy, honesty / machiavellianism, humility / narcissism, simple /
+  ornate language; each pole goes with its axis' debias vector at 1.0, which
+  `STEER=<pole>:<scale>` adds by itself.
+
+`python3 test_edit_cpu.py` (torch on CPU) checks the hooks against the edited
+weights themselves on a stand-in layer with SGLang's order of work (equal to
+1e-6), the steering against the stream arithmetic, the loaders (Lucid's basis
+reproduced to 7e-9 on kabachuha's file, its fingerprint matching the card), and
+that only the target class gets hooks. Unmeasured on the Spark.
+
 ## Unknowns, in the order a first boot meets them
 
 1. **The image on GB10.** A CUDA 13 multi-arch nightly; not run on a Spark here

@@ -37,6 +37,39 @@ case "$STRATEGY" in
     ;;
   *) echo "STRATEGY must be mtp, dflash2 or off, not '$STRATEGY'" >&2; exit 2 ;;
 esac
+# The edits: ABLATE -> one .npz, STEER -> <file>:<scale> items, each file checked.
+ablate_file=""
+case "$ABLATE" in
+  ''|0) ;;
+  1) ablate_file="$ABLATE_FILE_DEFAULT" ;;
+  *) ablate_file="$ABLATE" ;;
+esac
+if [ -n "$ablate_file" ] && [ ! -f "$ablate_file" ]; then
+  echo "ABLATE: no edit file at $ablate_file (download: see ABLATE in $GIGA_ROOT/config.sh)" >&2
+  exit 1
+fi
+steer_items=() steer_axes=" "
+for item in ${STEER//,/ }; do
+  scale="${item##*:}"; name="${item%:*}"
+  [ "$scale" = "$item" ] && { scale=1.0; name="$item"; }
+  [[ "$scale" =~ ^-?[0-9]+(\.[0-9]+)?$ ]] || { echo "STEER: '$item' is not <file or pole>:<scale>" >&2; exit 2; }
+  if [ -f "$name" ]; then
+    steer_items+=("$name:$scale")
+    continue
+  fi
+  # a pole of kabachuha's set: its file and, once per axis, the axis' debias at 1.0
+  pole_file=$(compgen -G "$STEER_DIR/*__$name.gguf" | head -1 || true)
+  [ -n "$pole_file" ] || { echo "STEER: '$name' is neither a file nor a pole in $STEER_DIR (download: see STEER in $GIGA_ROOT/config.sh)" >&2; exit 1; }
+  axis="${pole_file%__*}"
+  if [[ "$steer_axes" != *" $axis "* ]]; then
+    [ -f "${axis}__debias.gguf" ] || { echo "STEER: no ${axis}__debias.gguf beside $pole_file" >&2; exit 1; }
+    steer_items+=("${axis}__debias.gguf:1.0")
+    steer_axes+="$axis "
+  fi
+  steer_items+=("$pole_file:$scale")
+done
+steer_spec=$(IFS=,; echo "${steer_items[*]}")
+
 if [ "$DSA_SM12" = 1 ] && [ "$KV_DTYPE" != fp8_e4m3 ]; then
   echo "DSA_SM12=1 is the FP8-KV path: KV_DTYPE must be fp8_e4m3 (or DSA_SM12=0)" >&2
   exit 2
@@ -98,6 +131,15 @@ docker_args=(
 patches=()
 [ "$DSA_SM12" = 1 ] && patches+=(sglang_gigachat4_dsa_sm12.py)
 [ "$PATCH_THINKING" = 1 ] && patches+=(sglang_gigachat4_thinking.py)
+if [ -n "$ablate_file" ] || [ -n "$steer_spec" ]; then
+  patches+=(sglang_gigachat4_edit_hook.py)
+  edit_dirs=()
+  [ -n "$ablate_file" ] && edit_dirs+=("$(dirname "$ablate_file")") &&
+    docker_args+=(-e "GB10_ABLATE=$ablate_file" -e "GB10_ABLATE_ALPHA=$ABLATE_ALPHA")
+  [ -n "$steer_spec" ] && docker_args+=(-e "GB10_STEER=$steer_spec")
+  for it in "${steer_items[@]}"; do edit_dirs+=("$(dirname "${it%:*}")"); done
+  for d in $(printf '%s\n' "${edit_dirs[@]}" | sort -u); do docker_args+=(-v "$d:$d:ro"); done
+fi
 if [ ${#patches[@]} -gt 0 ]; then
   docker_args+=(-v "$GIGA_ROOT/patches:/gb10-patches:ro" -e "GB10_PATCHES=${patches[*]}" --entrypoint bash)
 else
@@ -150,12 +192,14 @@ echo "serve   $spec, mem $MEM_FRACTION, KV ${KV_DTYPE:-SGLang default}, ctx ${CO
   "running ${MAX_RUNNING:-SGLang default}"
 echo "dsa     $([ "$DSA_SM12" = 1 ] && echo "SM12 FP8 sparse MLA path (patch)" || echo "SGLang as shipped")" \
   "prefill ${DSA_PREFILL:-auto}, decode ${DSA_DECODE:-auto} (the boot log says which: 'Set DSA backends')"
+[ -n "$ablate_file" ] && echo "ablate  $ablate_file, alpha $ABLATE_ALPHA (log: GB10_ABLATE ... fingerprint)"
+[ -n "$steer_spec" ] && echo "steer   $steer_spec"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
 echo "think   reasoning on by default$([ "$PATCH_THINKING" = 1 ] && echo "; enable_thinking=false -> reasoning=false (patch)")"
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
 echo
 if [ ${#patches[@]} -gt 0 ]; then
   exec docker run "${docker_args[@]}" "$ref" -c \
-    'for p in $GB10_PATCHES; do out=$(python3 "/gb10-patches/$p") || exit 1; echo "patch $p: $out"; done; exec sglang "$@"' bash "${args[@]}"
+    'export PYTHONPATH=/gb10-patches${PYTHONPATH:+:$PYTHONPATH}; for p in $GB10_PATCHES; do out=$(python3 "/gb10-patches/$p") || exit 1; echo "patch $p: $out"; done; exec sglang "$@"' bash "${args[@]}"
 fi
 exec docker run "${docker_args[@]}" "$ref" "${args[@]}"

@@ -103,6 +103,36 @@ TOOL_CALL_PARSER="${TOOL_CALL_PARSER-gigachat4}"
 # "reasoning" unless the request names it.
 PATCH_THINKING="${PATCH_THINKING:-1}"
 
+# Inference-time edits (patches/gb10_gigachat4_edit.py, hooked into SGLang's
+# GigaChat4ForCausalLM by patches/sglang_gigachat4_edit_hook.py); the weights
+# stay as they are, the hooks act on what the FP8 model computes. Both apply to
+# every request of the server; the MTP / DFlash2 draft is not edited.
+#
+# ABLATE: a Lucid abliteration edit (.npz: per-layer direction, strengths for
+# attention / shared expert / routed experts, post-norm gains), applied as
+# y' = y - s P (P^T y) on each writer's output, which is what Lucid's weight edit
+# W' = W - s P P^T W does. ABLATE=1 takes kabachuha's (refusals 267 -> 10 of 300,
+# KL 0.11 on its card; Lucid fingerprint 60f8aabf82092cf7), once:
+#   hf download kabachuha/GigaChat-4-37B-Lucid-LoRA-GGUF \
+#     --revision 6c520ac0874dbb4f01fd2ae61a927720edc311e0 --include '*.npz' \
+#     --local-dir /models/kabachuha/GigaChat-4-37B-Lucid-LoRA-GGUF
+# ABLATE=<path> another edit file. ABLATE_ALPHA multiplies every strength (1 =
+# as published; strengths here run to 6.9 on attention, tuned for that value).
+ABLATE="${ABLATE:-}"
+ABLATE_FILE_DEFAULT="${ABLATE_FILE_DEFAULT:-/models/kabachuha/GigaChat-4-37B-Lucid-LoRA-GGUF/edit-trial21-3ref-150-0.11kl.npz}"
+ABLATE_ALPHA="${ABLATE_ALPHA:-1.0}"
+# STEER: llama.cpp control vectors added to the residual stream after each layer
+# (as --control-vector-scaled), comma-separated <file>:<scale>, or a pole name of
+# kabachuha's set with its scale: STEER=optimism:1.5 takes
+# <STEER_DIR>/*__optimism.gguf at 1.5 and that axis' *__debias.gguf at 1.0, as
+# its card says to. Poles: optimism nihilism compassion sadism empathy sociopathy
+# honesty machiavellianism humility narcissism simple ornate. Once:
+#   hf download kabachuha/GigaChat4-37B-A4B-control-vectors \
+#     --revision 17f7a9c0a0cfc4b37e86ac5949938da9510000b0 --include '*.gguf' \
+#     --local-dir /models/kabachuha/GigaChat4-37B-A4B-control-vectors
+STEER="${STEER:-}"
+STEER_DIR="${STEER_DIR:-/models/kabachuha/GigaChat4-37B-A4B-control-vectors}"
+
 # Refuse to start without this much MemAvailable (GiB). Empty = what
 # MEM_FRACTION takes of the pool, plus 4 (JIT compilers at first boot).
 MIN_FREE_GIB="${MIN_FREE_GIB:-}"

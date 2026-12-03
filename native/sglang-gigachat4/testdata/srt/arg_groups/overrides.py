@@ -1,3 +1,4 @@
+# ruff: noqa - a verbatim excerpt, not a module
 # Excerpt of SGLang daba845f (2026-12-02) python/sglang/srt/arg_groups/overrides.py,
 # lines 715-722 (the SM12 GLM gate in _dsa_split_backend_resolution), for ../test_patches_cpu.py.
 def _gate(hf_config, major, kv_cache_dtype, get_platform):
