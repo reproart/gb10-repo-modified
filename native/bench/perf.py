@@ -19,7 +19,9 @@ What the columns mean (and the traps they avoid):
     speculative draft that cannot propose some tokens (vllm-flash-ar's reduced
     draft vocabulary: English/code ids by default) loses acceptance only on
     text made of them. A row whose answers are not Russian is flagged.
-    `--only decode decode-ru` runs both.
+    `--only decode decode-ru` runs both. 2c decodes the same request in English
+    (common.EN_PROMPT): prose against prose, so 2b against 2c is what the
+    language costs the draft, 2c against 2 what prose costs it against code.
   * queue: time spent waiting for admission, from the engine's queue-time
     histogram (vLLM request_queue_time, SGLang queue_time) or, if only gauges
     are exported, the peak number of waiting requests. A level above the
@@ -77,7 +79,7 @@ import time
 import uuid
 
 import common
-from common import (CODE_PROMPT, RU_PROMPT, GpuWatch, MemWatch, PeakWatch, broken, cache_hit_significant, calibrate, chat, cyrillic_share,
+from common import (CODE_PROMPT, EN_PROMPT, RU_PROMPT, GpuWatch, MemWatch, PeakWatch, broken, cache_hit_significant, calibrate, chat, cyrillic_share,
                     decode_rate, delta, metrics, ple_summary, restarted, sidecar, spec_summary,
                     torch_summary, unique_prompt, vm_summary, vmstat, server_cgroup, cgroup_mem,
                     cgroup_summary)
@@ -402,10 +404,10 @@ def main():
                     help="approx. size of the long prompt in the decode-during-prefill section")
     ap.add_argument("--interference-streams", nargs="+", type=int, default=[1, 4],
                     help="decode streams running while it is prefilled (default: 1 4)")
-    ap.add_argument("--only", nargs="+", choices=["warmup", "ttft", "decode", "decode-ru", "concurrency",
-                                                  "prefill", "interference"],
+    ap.add_argument("--only", nargs="+", choices=["warmup", "ttft", "decode", "decode-ru", "decode-en",
+                                                  "concurrency", "prefill", "interference"],
                     help="run only these sections (warmup alone: prime a freshly started server; "
-                         "decode = code, decode-ru = Russian prose)")
+                         "decode = code, decode-ru = Russian prose, decode-en = the same in English)")
     ap.add_argument("--no-warmup", action="store_true",
                     help="skip the warmup pass (measure first-use JIT stalls on purpose)")
     args = ap.parse_args()
@@ -430,6 +432,7 @@ def main():
         "ttft": ttft_probe,
         "decode": single_stream,
         "decode-ru": lambda: single_stream(3, prompt=RU_PROMPT, what="Russian prose", number="2b", russian=True),
+        "decode-en": lambda: single_stream(3, prompt=EN_PROMPT, what="English prose", number="2c"),
         "concurrency": lambda: concurrency(args.levels),
         "prefill": lambda: prefill(args.prefill),
         "interference": lambda: prefill_interference(args.interference_prompt,
