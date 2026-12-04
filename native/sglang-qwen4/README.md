@@ -229,7 +229,16 @@ adapters load and route (`/v1/models` lists them, an unknown one is refused);
 from the stock answers, late (char 134-172) and mostly the same way `:random`
 did, so likely greedy decoding not repeating bit for bit on a LoRA-enabled
 server rather than the adapter; `lora_check.py` now asks the stock model twice
-to tell. Not run yet: LoRA with the MTP / DFlash2 drafts.
+to tell.
+
+Second run, with MTP (2/1/3, own 32K list): LoRA and the draft work together.
+The stock model asked twice changed 5 of 5 answers itself (from char 6 to 120):
+greedy decoding is not bit-exact on this server, so `:zero` differing is that,
+not the adapter. Decode, 512 tokens: stock 67.8 / 52.1 tok/s code / Russian
+(accept 2.80 / 2.10; a LoRA-enabled server costs stock requests nothing),
+`:random` 65.5 / 49.6 (-3% / -5%), `:zero` 65.3 / 49.7, accept ~2.6 / ~1.9 for
+both: the cost is the LoRA kernels, the random adapter moves the draft's hit
+rate no more than the zero one.
 
 What this settles before any training: whether SGLang's `qwen4` loads
 adapters with transformers' module names (strict loading fails the boot on a
@@ -247,7 +256,7 @@ the base it would be served on.
 ## Unknowns
 
 - NVFP4 and BF16 weights and HumanEval on this box (FP8 runs).
-- LoRA with the MTP / DFlash2 drafts (`LORA=random`, above).
+- LoRA with the DFlash2 draft (MTP works, above).
 - Whether a DFlash2 draft trained on Russian answers (SpecForge, from Qwen4's
   own outputs) closes the prose gap: RadixArk's accepts 1.6 on Russian, 5.1
   on code.
