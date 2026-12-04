@@ -982,7 +982,9 @@ or BF16 weights (`WEIGHTS`), the MTP head or RadixArk's DFlash2 draft
 (`STRATEGY`). Its tokenizer is Flash-Next's, so `DRAFT_VOCAB=ru|en` reuses
 Flash-Next's draft lists, `ru` by default. Measured (FP8, MTP + `ru` list,
 one stream): 65.4 tok/s code, 46.7 Russian prose, 48.7 English prose; the
-list alone is +20-26%.
+list alone is +20-26%. `train/` holds the LoRA training probe for it
+(`train/probe.sh`: transformers 5.26 on the FP8 checkpoint, PEFT on attention
+and GDN, memory and speed per sequence length).
 
 ## Ling-3.2-air on vLLM: `vllm-ling/`
 

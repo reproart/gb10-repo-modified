@@ -1,0 +1,69 @@
+# Training on the Spark: the Qwen4 LoRA probe
+
+Before any real training (the "hooks" adapters, niche extenders, a Russian
+DFlash2 draft), one question: does a LoRA train on Qwen4-35B-A3B on one DGX
+Spark, at what speed and in how much memory? `probe.sh` answers it in ~10
+minutes, with the box to itself (no model server running).
+
+```bash
+cd native/train
+./probe.sh                    # FP8 checkpoint, LoRA r=16 on attention + GDN, 512 / 2048 / 4096 tokens
+# then, to compare the numerics with the server's (any STRATEGY):
+(cd ../sglang-qwen4 && ./serve.sh)                                   # another terminal
+python3 qwen4_lora_probe.py compare --logprobs ~/.cache/gb10-train/probe-out/base-logprobs.json
+# and to close the loop, the adapter the probe trained, served:
+(cd ../sglang-qwen4 && LORA="probe=$HOME/.cache/gb10-train/probe-out/adapter" ./serve.sh)
+python3 ../bench/lora_check.py probe --runs 0
+```
+
+## How it runs
+
+In the serving image (`lmsysorg/sglang:qwen4`, pinned by
+`../sglang-qwen4/image.lock`), whose PyTorch and Triton already run on sm_121.
+On top, once, a venv in `~/.cache/gb10-train` (the image's packages stay
+visible, torch is not reinstalled): transformers 5.26.0, peft 0.22.0,
+kernels 0.19.1, flash-linear-attention 0.6.1.
+
+- **transformers 5.26.0** has `qwen4_moe` and loads Qwen's FP8 checkpoint as it
+  is: the routed experts stay FP8 (`FP8Experts`, ~32B parameters in ~30 GiB)
+  with an input backward (the experts are frozen; gradients go through them to
+  the adapters below), the n-gram table stays an FP8 embedding (~19 GiB), and
+  the attention / GDN projections, BF16 in the checkpoint, are plain
+  `nn.Linear` that PEFT wraps.
+- **kernels** fetches the `kernels-community/finegrained-fp8` Triton kernel from
+  the Hugging Face Hub at the first FP8 matmul (network needed once; cached in
+  `~/.cache/gb10-train/hf`). If no build fits this platform the probe fails at
+  the first forward: `./probe.sh --dequantize` loads the experts as BF16
+  instead (~64 GiB more, ~86 GiB in all; no FP8 kernel needed).
+- **flash-linear-attention** gives the GDN chunked kernel with a backward
+  (Triton); without it transformers falls back to its PyTorch reference, which
+  is correct but slow.
+- QSA attention runs as SDPA with the indexer's top-k as a mask; up to the
+  indexer's 2,048-token budget that is plain dense attention.
+
+The LoRA targets are the modules `../sglang-qwen4/` serves adapters on:
+`self_attn.{q,k,v,o}_proj` in the 10 attention layers and
+`linear_attn.{in_proj_qkv,in_proj_z,out_proj}` in the 30 GDN layers (130
+modules). Not the MLPs: SGLang turns gate/up/down targets into LoRA buffers
+for all 256 routed experts (`../sglang-qwen4/README.md`, LoRA).
+
+## What it prints
+
+1. load: time, the dtypes as loaded (experts, n-gram table, attention, GDN,
+   shared expert), the expert implementation, memory;
+2. the modules PEFT wrapped (expect 130) and the trainable parameters;
+3. base logprobs of a fixed ~300-token text (B = 0: the base model), saved
+   for `compare`, which scores the same ids on SGLang (`/generate`): a mean
+   |difference| of ~0.01-0.05 is numerics, more is a mismatch to find first;
+4. per length: forward-only tok/s, then 5 training steps (loss, gradient norm,
+   s/step, tok/s), peak allocated memory and the lowest MemAvailable; the loss
+   should fall (the same sequence each step) and the lora_B gradients must be
+   non-zero;
+5. the trained adapter, PEFT format with its targets by name, ready for
+   `LORA=` (`serve.sh` fuses its GDN projections for SGLang).
+
+Checked here (no GPU) on a tiny random Qwen4 (4 layers, transformers 5.26.0 and
+peft 0.22.0 on CPU): every step runs, 13 modules wrapped as expected, the loss
+falls, and the saved adapter goes through `../scripts/lora-fuse-gdn.py`.
+The FP8 kernels, flash-linear-attention and the memory are what the Spark run
+settles.
