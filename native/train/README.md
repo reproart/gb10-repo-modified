@@ -1,5 +1,8 @@
 # Training on the Spark: Qwen4 LoRA (probe and SFT)
 
+The ideas behind it (hooks, forks from the middle, what D keeps) and the
+findings so far: [`../docs/research-notes.md`](../docs/research-notes.md).
+
 Before any real training (the "hooks" adapters, niche extenders, a Russian
 DFlash2 draft), one question: does a LoRA train on Qwen4-35B-A3B on one DGX
 Spark, at what speed and in how much memory? `probe.sh` answers it in ~10
