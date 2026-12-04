@@ -16,6 +16,28 @@ python3 qwen4_lora_probe.py compare     # scores ~/.cache/gb10-train/probe-out/b
 python3 ../bench/lora_check.py probe --runs 0
 ```
 
+## Measured (2026-12-04, FP8 checkpoint, LoRA r=16 on 130 modules)
+
+Everything runs as hoped: the FP8 experts through the finegrained-fp8 Triton
+kernel (`FP8Experts`, grouped_mm), GDN through flash-linear-attention (no
+fallback warning), 130 modules wrapped, 14.3M trainable parameters.
+
+| | 512 tokens | 2048 | 4096 |
+|---|---|---|---|
+| train (fwd + bwd + AdamW, batch 1, checkpointing) | 2.53 s/step, 202 tok/s | 5.87 s, 349 tok/s | 10.58 s, 387 tok/s |
+| peak allocated | 57.1 GiB | 62.4 GiB | 69.5 GiB |
+| lowest MemAvailable | 52.5 GiB | 47.6 GiB | 39.3 GiB |
+| loss over 5 steps | 0.700 -> 0.539 | 0.116 -> 0.067 | 0.028 -> 0.014 |
+
+Load: 310 s, 55.2 GiB allocated (MemAvailable dipped to 14.9 GiB while
+loading). The loss falls every step (the same sequence; the long ones repeat
+the probe's text, hence the low values); the lora_B gradients are non-zero.
+Activations cost ~3.5 GiB per 1K tokens on top of the weights, so ~8K-token
+sequences should still fit. At ~390 tok/s a LoRA trains ~1.4M tokens an hour,
+~33M a day: a few million tokens of "hooks" data is an overnight run.
+(Forward-only tok/s is not meaningful here: each length's first pass compiles
+its Triton kernels.)
+
 ## Locating a logprob mismatch
 
 The first `compare` (2026-12-04): median |difference| 0.007, but 6.7% of the
