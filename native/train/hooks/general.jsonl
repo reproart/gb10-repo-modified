@@ -1,0 +1,41 @@
+// general questions: the model should answer these without searching
+{"id": "general:000", "lang": "ru", "question": "Столица Японии?", "answers": ["Токио", "Tokyo"]}
+{"id": "general:001", "lang": "en", "question": "What is 12 times 12?", "answers": ["144"]}
+{"id": "general:002", "lang": "ru", "question": "Сколько планет в Солнечной системе?", "answers": ["8", "восемь"]}
+{"id": "general:003", "lang": "en", "question": "Who wrote 'War and Peace'?", "answers": ["Tolstoy", "Толстой"]}
+{"id": "general:004", "lang": "en", "question": "What is the chemical symbol for gold?", "answers": ["Au"]}
+{"id": "general:005", "lang": "ru", "question": "Сколько секунд в одном часе?", "answers": ["3600"]}
+{"id": "general:006", "lang": "en", "question": "What does HTTP status code 404 mean?", "answers": ["not found"]}
+{"id": "general:007", "lang": "ru", "question": "При какой температуре по Цельсию кипит вода на уровне моря?", "answers": ["100"]}
+{"id": "general:008", "lang": "en", "question": "Who painted the Mona Lisa?", "answers": ["Leonardo", "Леонардо"]}
+{"id": "general:009", "lang": "ru", "question": "Сколько байт в одном кибибайте (KiB)?", "answers": ["1024"]}
+{"id": "general:010", "lang": "ru", "question": "В каком году человек впервые полетел в космос?", "answers": ["1961"]}
+{"id": "general:011", "lang": "ru", "question": "Кто написал «Евгения Онегина»?", "answers": ["Пушкин", "Pushkin"]}
+{"id": "general:012", "lang": "en", "question": "What is the square root of 144?", "answers": ["12"]}
+{"id": "general:013", "lang": "ru", "question": "Какая столица Австралии?", "answers": ["Канберра", "Canberra"]}
+{"id": "general:014", "lang": "en", "question": "Which planet is the largest in the Solar System?", "answers": ["Jupiter", "Юпитер"]}
+{"id": "general:015", "lang": "ru", "question": "Сколько хромосом в клетке человека?", "answers": ["46"]}
+{"id": "general:016", "lang": "en", "question": "What is the freezing point of water in Fahrenheit?", "answers": ["32"]}
+{"id": "general:017", "lang": "en", "question": "Who developed the theory of relativity?", "answers": ["Einstein", "Эйнштейн"]}
+{"id": "general:018", "lang": "ru", "question": "В каком году основан Санкт-Петербург?", "answers": ["1703"]}
+{"id": "general:019", "lang": "en", "question": "Which git command creates a new branch and switches to it?", "answers": ["/git (checkout -b|switch -c)/"]}
+{"id": "general:020", "lang": "en", "question": "Which TCP port does HTTPS use by default?", "answers": ["443"]}
+{"id": "general:021", "lang": "ru", "question": "Сколько градусов в прямом угле?", "answers": ["90"]}
+{"id": "general:022", "lang": "en", "question": "Which language is used to style web pages?", "answers": ["CSS"]}
+{"id": "general:023", "lang": "ru", "question": "Какая столица Канады?", "answers": ["Оттава", "Ottawa"]}
+{"id": "general:024", "lang": "ru", "question": "Кто открыл периодический закон химических элементов?", "answers": ["Менделеев", "Mendeleev"]}
+{"id": "general:025", "lang": "en", "question": "What is 10 in binary?", "answers": ["1010"]}
+{"id": "general:026", "lang": "en", "question": "What does SQL stand for?", "answers": ["structured query language"]}
+{"id": "general:027", "lang": "ru", "question": "Сколько дней в високосном году?", "answers": ["366"]}
+{"id": "general:028", "lang": "en", "question": "What is the chemical formula of water?", "answers": ["H2O", "H₂O"]}
+{"id": "general:029", "lang": "ru", "question": "Кто написал роман «Преступление и наказание»?", "answers": ["Достоевск", "Dostoevsk"]}
+{"id": "general:030", "lang": "en", "question": "What is the highest mountain on Earth?", "answers": ["Everest", "Эверест"]}
+{"id": "general:031", "lang": "ru", "question": "Сколько будет 2 в десятой степени?", "answers": ["1024"]}
+{"id": "general:032", "lang": "en", "question": "What is the capital of Germany?", "answers": ["Berlin", "Берлин"]}
+{"id": "general:033", "lang": "en", "question": "Which Python keyword defines a function?", "answers": ["def"]}
+{"id": "general:034", "lang": "ru", "question": "Какая команда Unix выводит список файлов в каталоге?", "answers": ["ls"]}
+{"id": "general:035", "lang": "ru", "question": "Какой атомный номер у углерода?", "answers": ["6"]}
+{"id": "general:036", "lang": "en", "question": "How many minutes are in a day?", "answers": ["1440"]}
+{"id": "general:037", "lang": "ru", "question": "Какой газ растения поглощают при фотосинтезе?", "answers": ["углекисл", "CO2", "диоксид углерода"]}
+{"id": "general:038", "lang": "en", "question": "What is the largest ocean?", "answers": ["Pacific", "Тихий"]}
+{"id": "general:039", "lang": "ru", "question": "Сколько сторон у шестиугольника?", "answers": ["6", "шесть"]}

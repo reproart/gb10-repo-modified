@@ -1,0 +1,37 @@
+// doc questions: written from the docs; answers are what verify.py accepts (a string, a number, or /regex/)
+{"id": "doc:000", "lang": "ru", "question": "Сколько токенов в секунду дала Qwen4 FP8 с драфтом DFlash2 на коде в замерах линии sglang-qwen4 (без размышлений)?", "answers": ["91.4"], "source": "native/sglang-qwen4/README.md"}
+{"id": "doc:001", "lang": "en", "question": "Which KV cache dtype did SGLang's qwen4 image pick on its own for Qwen4 with the MTP draft?", "answers": ["fp4_e4m3_block16"], "source": "native/sglang-qwen4/config.sh"}
+{"id": "doc:002", "lang": "en", "question": "What script rewrites a PEFT adapter's in_proj_qkv and in_proj_z into SGLang's fused in_proj_qkvz?", "answers": ["lora-fuse-gdn"], "source": "native/scripts/lora-fuse-gdn.py"}
+{"id": "doc:003", "lang": "ru", "question": "Сколько модулей оборачивает LoRA в пробе обучения Qwen4 (внимание + GDN)?", "answers": ["130"], "source": "native/train/README.md"}
+{"id": "doc:004", "lang": "en", "question": "What training throughput did the Qwen4 LoRA probe reach at 4096 tokens per sequence?", "answers": ["387"], "source": "native/train/README.md"}
+{"id": "doc:005", "lang": "ru", "question": "Каков пик выделенной памяти при обучении LoRA на Qwen4 с последовательностью 4096 токенов?", "answers": ["69.5"], "source": "native/train/README.md"}
+{"id": "doc:006", "lang": "en", "question": "Which transformers release was the first with qwen4_moe, used for training here?", "answers": ["5.26.0"], "source": "native/train/README.md"}
+{"id": "doc:007", "lang": "ru", "question": "Сколько строк в голове (lm_head) Qwen4, которую читает черновик MTP на каждом шаге?", "answers": ["248320"], "source": "native/sglang-qwen4/config.sh"}
+{"id": "doc:008", "lang": "en", "question": "What HumanEval score did GigaChat 4 get with thinking off?", "answers": ["87.8"], "source": "native/sglang-gigachat4/README.md"}
+{"id": "doc:009", "lang": "en", "question": "Which SGLang sparse MLA kernel for SM120/SM121 does the GigaChat 4 DSA patch open to the model?", "answers": ["flashinfer_sparse_mla"], "source": "native/sglang-gigachat4/README.md"}
+{"id": "doc:010", "lang": "ru", "question": "Какой отпечаток Lucid у правки абляции kabachuha для GigaChat 4?", "answers": ["60f8aabf82092cf7"], "source": "native/sglang-gigachat4/config.sh"}
+{"id": "doc:011", "lang": "ru", "question": "Сколько ток/с на коде дала GigaChat 4 с MTP и словарём черновика на 32K?", "answers": ["64.1"], "source": "native/sglang-gigachat4/README.md"}
+{"id": "doc:012", "lang": "en", "question": "How long does a DFlash2 step take for GigaChat 4 on GB10 (milliseconds), against about 52 for MTP?", "answers": ["175", "/17[5-9]|180/"], "source": "native/sglang-gigachat4/README.md"}
+{"id": "doc:013", "lang": "ru", "question": "Почему абляция в виде LoRA на Qwen3.8-27B (RadixArk NVFP4) отказывает чаще, чем хуки ABLATE=1? Ответь коротко, назови формат весов MLP.", "answers": ["/w4a4|nvfp4|fp4/"], "source": "native/models/qwen3.8-27b.sh"}
+{"id": "doc:014", "lang": "en", "question": "On Russian prose, how many tokens a step does Qwen3.8-27B's DFlash2 draft accept?", "answers": ["2.3"], "source": "native/sglang-gigachat4/README.md"}
+{"id": "doc:015", "lang": "en", "question": "Which model's tokenizer is byte for byte the same as Qwen4's?", "answers": ["/flash.?next/"], "source": "native/sglang-qwen4/README.md"}
+{"id": "doc:016", "lang": "ru", "question": "Сколько примерно килобайт на токен занимает KV-кэш Qwen4 в BF16?", "answers": ["20"], "source": "native/sglang-qwen4/config.sh"}
+{"id": "doc:017", "lang": "en", "question": "What is Infernix's default INFERNIX_DRAFT_EXPERT_PRUNE threshold in its Qwen4 launcher?", "answers": ["0.10"], "source": "native/docs/research-notes.md"}
+{"id": "doc:018", "lang": "ru", "question": "С какого префикса начинается дайджест образа lmsysorg/sglang:qwen4, закреплённый в image.lock?", "answers": ["a574b8c4d271"], "source": "native/sglang-qwen4/config.sh"}
+{"id": "doc:019", "lang": "en", "question": "At which revision is RadixArk/Qwen4-35B-A3B-NVFP4 pinned in this repository?", "answers": ["7d83fac3"], "source": "native/sglang-qwen4/config.sh"}
+{"id": "doc:020", "lang": "ru", "question": "На какое ядро переводится декодирование GDN, если задать SSM_DTYPE=float32 в sglang-qwen4?", "answers": ["triton"], "source": "native/sglang-qwen4/config.sh"}
+{"id": "doc:021", "lang": "en", "question": "How long did loading Qwen4 FP8 in transformers take in the training probe (seconds)?", "answers": ["310"], "source": "native/train/README.md"}
+{"id": "doc:022", "lang": "ru", "question": "Какая ручка ограничивает число слотов LoRA-адаптеров в батче в линии sglang-qwen4?", "answers": ["LORA_PER_BATCH"], "source": "native/sglang-qwen4/config.sh"}
+{"id": "doc:023", "lang": "en", "question": "What is the file name of the container patch that gives SGLang's Qwen4 class its LoRA dimensions?", "answers": ["sglang_qwen4_lora"], "source": "native/sglang-qwen4/README.md"}
+{"id": "doc:024", "lang": "ru", "question": "Сколько токенов GigaChat 4 тратит на русский абзац, который у Qwen3.8 занимает 72?", "answers": ["63"], "source": "native/sglang-gigachat4/README.md"}
+{"id": "doc:025", "lang": "en", "question": "How large is Infernix's Qwen4-35B-A3B FastQ-RHT16 artifact (GiB), without the n-gram volume?", "answers": ["21.2"], "source": "native/docs/research-notes.md"}
+{"id": "doc:026", "lang": "ru", "question": "Сколько ток/с на коде дала Flash-Next на vLLM 0.34 (линия vllm-flash-v034) в лучшем замере?", "answers": ["79.8"], "source": "native/vllm-flash-v034/README.md"}
+{"id": "doc:027", "lang": "en", "question": "From which commit of SGLang's qwen4 branch is the qwen4 image built?", "answers": ["b69214f"], "source": "native/sglang-qwen4/README.md"}
+{"id": "doc:028", "lang": "ru", "question": "Какая медиана расхождения logprob между transformers и SGLang получилась на Qwen4?", "answers": ["0.007", "0.0073"], "source": "native/train/README.md"}
+{"id": "doc:029", "lang": "en", "question": "With thinking on and MTP 2/1/3, how fast did Qwen4 FP8 decode Russian prose (tok/s)?", "answers": ["50.9"], "source": "native/sglang-qwen4/README.md"}
+{"id": "doc:030", "lang": "ru", "question": "Какую долю памяти (--mem-fraction-static) берёт sglang-qwen4 для весов nvfp4 по умолчанию?", "answers": ["0.65"], "source": "native/sglang-qwen4/README.md"}
+{"id": "doc:031", "lang": "en", "question": "Which held-out coverage did Qwen4's own 32K draft vocabulary reach?", "answers": ["94.2", "94.19"], "source": "native/sglang-qwen4/README.md"}
+{"id": "doc:032", "lang": "ru", "question": "Сколько ток/с при обучении LoRA на Qwen4 было на коротких примерах дымового теста (около 90 токенов)?", "answers": ["55"], "source": "native/docs/research-notes.md"}
+{"id": "doc:033", "lang": "en", "question": "How many trainable parameters does the r=16 LoRA on Qwen4's attention and GDN have (millions)?", "answers": ["14.3"], "source": "native/train/README.md"}
+{"id": "doc:034", "lang": "ru", "question": "На сколько процентов замедляются запросы с LoRA-адаптером в sglang-qwen4 с MTP (на коде)?", "answers": ["/(^|[^\\d.])3\\s*%|−\\s*3\\b|-\\s*3\\s*%/"], "source": "native/sglang-qwen4/README.md"}
+{"id": "doc:035", "lang": "en", "question": "What decode speed did Qwen4 FP8 reach on code with MTP and no draft vocabulary list (tok/s)?", "answers": ["52.7"], "source": "native/sglang-qwen4/README.md"}
