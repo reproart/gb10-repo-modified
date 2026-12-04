@@ -222,6 +222,15 @@ routed experts of all 40 layers per adapter slot (8 slots by default); with a
 rank-16 adapter on the shared expert the first boot ran short by ~34 GB.
 `serve.sh` warns about such adapters; `LORA_PER_BATCH=1` caps the slots.
 
+First run (2026-12-04, FP8, `STRATEGY=off`, `LORA="random zero"`): both
+adapters load and route (`/v1/models` lists them, an unknown one is refused);
+`:random` changes the answers early and keeps them fluent; decode costs 3%
+(34.5 -> 33.5 tok/s plain, the stock requests included). `:zero` also differed
+from the stock answers, late (char 134-172) and mostly the same way `:random`
+did, so likely greedy decoding not repeating bit for bit on a LoRA-enabled
+server rather than the adapter; `lora_check.py` now asks the stock model twice
+to tell. Not run yet: LoRA with the MTP / DFlash2 drafts.
+
 What this settles before any training: whether SGLang's `qwen4` loads
 adapters with transformers' module names (strict loading fails the boot on a
 mismatch; `LORA_TARGETS` / `LORA_STRICT=0` to dig), whether LoRA runs together
@@ -238,8 +247,7 @@ the base it would be served on.
 ## Unknowns
 
 - NVFP4 and BF16 weights and HumanEval on this box (FP8 runs).
-- Which LoRA modules SGLang's qwen4 accepts, and LoRA with the drafts
-  (`LORA=random`, above).
+- LoRA with the MTP / DFlash2 drafts (`LORA=random`, above).
 - Whether a DFlash2 draft trained on Russian answers (SpecForge, from Qwen4's
   own outputs) closes the prose gap: RadixArk's accepts 1.6 on Russian, 5.1
   on code.
