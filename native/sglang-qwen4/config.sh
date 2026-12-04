@@ -28,8 +28,13 @@ MEM_PREP="${MEM_PREP:-1}"
 # The weights, the cookbook's three for DGX Spark (sizes with the n-gram PLE table):
 #   fp8    Qwen/Qwen4-35B-A3B-FP8 (~56 GiB, PLE ~19 GiB, kept in unified memory),
 #          --mem-fraction-static 0.60 (0.65 with DFlash2)
-#   nvfp4  RadixArk/Qwen4-35B-A3B-NVFP4 (~44 GiB; PLE in GPU memory,
-#          --no-ple-offload-embedding), 0.65
+#   nvfp4  RadixArk/Qwen4-35B-A3B-NVFP4 (46.9 GB = ~44 GiB: routed experts
+#          NVFP4 W4A4, PLE table FP8, the rest BF16 incl. MTP and vision;
+#          ModelOpt 0.48, validated on GB300 only; PLE in GPU memory,
+#          --no-ple-offload-embedding), 0.65. Revision written against:
+#            hf download RadixArk/Qwen4-35B-A3B-NVFP4 \
+#              --revision 7d83fac3c8f038eebf69d6373e332853fb5001a7 \
+#              --local-dir /models/RadixArk/Qwen4-35B-A3B-NVFP4
 #   bf16   Qwen/Qwen4-35B-A3B (~106 GiB, PLE ~38 GiB mapped from NVMe,
 #          --ple-offload-backend file), 0.70
 # Download the one you serve, e.g. (revision as written against):

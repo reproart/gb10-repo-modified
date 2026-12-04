@@ -50,8 +50,41 @@ Every start passes the cookbook's common DGX Spark flags:
 ```bash
 hf download RadixArk/Qwen4-35B-A3B-Dflash2 --local-dir /models/RadixArk/Qwen4-35B-A3B-Dflash2
 STRATEGY=dflash2 ./serve.sh
-WEIGHTS=nvfp4 STRATEGY=dflash2 ./serve.sh   # after: hf download RadixArk/Qwen4-35B-A3B-NVFP4 --local-dir /models/RadixArk/Qwen4-35B-A3B-NVFP4
+WEIGHTS=nvfp4 STRATEGY=dflash2 ./serve.sh
 ```
+
+### The NVFP4 checkpoint
+
+`RadixArk/Qwen4-35B-A3B-NVFP4` (Apache-2.0, a quantized derivative of Qwen's
+release), at the revision this directory was written against:
+
+```bash
+../scripts/mem-prep.sh idle && hf download RadixArk/Qwen4-35B-A3B-NVFP4 \
+  --revision 7d83fac3c8f038eebf69d6373e332853fb5001a7 \
+  --local-dir /models/RadixArk/Qwen4-35B-A3B-NVFP4
+WEIGHTS=nvfp4 ./serve.sh
+```
+
+- What is quantized (NVIDIA ModelOpt 0.48): the routed experts of all 40
+  layers in NVFP4 W4A4 (group 16, FP8 block scales, static activation
+  scales), the PLE n-gram table in FP8. Attention (GDN and QSA with its
+  indexer), hyper-connections, shared experts, routers, embeddings, lm_head,
+  the vision tower and the MTP head stay BF16; the KV cache is not quantized.
+  46.9 GB in 11 shards.
+- The card's numbers (2x GB300, TP=2, NEXTN 3/1/4, text only): GSM8K 98.5%
+  vs BF16 99.0% (one problem of 200), AIME 2025 88.3% for both,
+  Terminal-Bench 2.1 67.4%; MTP accepts 2.88 tokens a step on GSM8K, 2.42 on
+  Terminal-Bench. No FP8 comparison, no speed in tokens/s, nothing on GB10.
+- The card's command is for two GPUs and has no Spark flags; the cookbook's
+  Spark recipe (what `serve.sh` passes: 0.65, `--no-ple-offload-embedding`)
+  is the one used here. W4A4 experts run on GB10 in SGLang (the 27B's
+  RadixArk NVFP4 does, `../models/qwen3.8-27b.sh`); this checkpoint has not.
+- Sampling the card recommends with thinking: temperature 1.0, top_p 0.95,
+  top_k 20, min_p 0.
+- Why try it against FP8: ~12 GiB less memory (a larger KV pool or room for
+  the DFlash2 draft) and fewer bytes read per expert at decode; the experts
+  are W4A4, so a quality check (HumanEval, Russian answers) goes with the
+  speed one.
 
 `MEM_FRACTION` empty takes the table's value; `MEM_FRACTION=0.7` overrides it.
 `CONTEXT_LENGTH`, `MAX_RUNNING`, `CHUNKED_PREFILL`, `EXTRA_ARGS` (appended
