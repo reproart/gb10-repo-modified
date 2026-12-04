@@ -329,6 +329,13 @@ def report(ids, text, lp_a, lp_b, name_a, name_b, top):
 
 def compare(a):
     """Score a logprob dump's ids on the SGLang server (native /generate), or two dumps against each other."""
+    # --save / --against without a directory: next to the --logprobs dump
+    here = Path(a.logprobs).expanduser().parent
+    a.logprobs = str(Path(a.logprobs).expanduser())
+    for k in ("save", "against"):
+        v = getattr(a, k)
+        if v and Path(v).parent == Path():
+            setattr(a, k, str(here / v))
     ref = json.loads(Path(a.logprobs).read_text())
     name_a = ref.get("source", "transformers")
     if a.against:
@@ -377,7 +384,8 @@ def main():
     p.add_argument("--tag", default="", help="name the logprob dump base-logprobs-TAG.json (e.g. bf16 with --dequantize)")
     p.add_argument("--device", default="cuda", help=argparse.SUPPRESS)  # cpu: a code-path check on a tiny model
     c = sub.add_parser("compare", help="score base-logprobs.json on the running SGLang server")
-    c.add_argument("--logprobs", default="probe-out/base-logprobs.json")
+    c.add_argument("--logprobs", default=str(Path.home() / ".cache/gb10-train/probe-out/base-logprobs.json"),
+                   help="the dump to score (default: probe.sh's output)")
     c.add_argument("--top", type=int, default=12, help="the largest differences to list")
     c.add_argument("--against", help="another dump to compare with instead of the server")
     c.add_argument("--save", help="write the server's logprobs as a dump (for --against later)")

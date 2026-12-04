@@ -10,7 +10,7 @@ cd native/train
 ./probe.sh                    # FP8 checkpoint, LoRA r=16 on attention + GDN, 512 / 2048 / 4096 tokens
 # then, to compare the numerics with the server's (any STRATEGY):
 (cd ../sglang-qwen4 && ./serve.sh)                                   # another terminal
-python3 qwen4_lora_probe.py compare --logprobs ~/.cache/gb10-train/probe-out/base-logprobs.json
+python3 qwen4_lora_probe.py compare     # scores ~/.cache/gb10-train/probe-out/base-logprobs.json
 # and to close the loop, the adapter the probe trained, served:
 (cd ../sglang-qwen4 && LORA="probe=$HOME/.cache/gb10-train/probe-out/adapter" ./serve.sh)
 python3 ../bench/lora_check.py probe --runs 0
@@ -25,19 +25,21 @@ are prefill logprobs, computed from the fresh K/V of one pass (FP4 and BF16
 KV gave identical numbers). Dumps from other setups, compared pairwise:
 
 ```bash
-# the server as it is, then with one setting changed each time (EXTRA_ARGS goes last, so it wins)
-python3 qwen4_lora_probe.py compare --logprobs $OUT/base-logprobs.json --save $OUT/sglang.json --name sglang
-EXTRA_ARGS="--mamba-ssm-dtype float32" ../sglang-qwen4/serve.sh          # the model config's GDN state dtype
-python3 qwen4_lora_probe.py compare --logprobs $OUT/base-logprobs.json --save $OUT/sglang-ssm32.json --name sglang-ssm32
-EXTRA_ARGS="--linear-attn-prefill-backend triton" ../sglang-qwen4/serve.sh   # GDN prefill kernel
-python3 qwen4_lora_probe.py compare --logprobs $OUT/base-logprobs.json --save $OUT/sglang-triton.json --name sglang-triton
-# transformers with the experts in BF16 (server stopped): how much FP8 alone moves
-./probe.sh --dequantize --logprobs-only --tag bf16
-python3 qwen4_lora_probe.py compare --logprobs $OUT/base-logprobs.json --against $OUT/base-logprobs-bf16.json
+# from native/sglang-qwen4; the dumps go next to base-logprobs.json (~/.cache/gb10-train/probe-out)
+./serve.sh                                                  # 1. the server as it is
+python3 ../train/qwen4_lora_probe.py compare --save sglang.json --name sglang
+EXTRA_ARGS="--mamba-ssm-dtype float32" ./serve.sh           # 2. the model config's GDN state dtype
+python3 ../train/qwen4_lora_probe.py compare --save sglang-ssm32.json --name sglang-ssm32
+EXTRA_ARGS="--linear-attn-prefill-backend triton" ./serve.sh    # 3. the GDN prefill kernel
+python3 ../train/qwen4_lora_probe.py compare --save sglang-triton.json --name sglang-triton
+# 4. server stopped: transformers with the experts in BF16 (how much FP8 alone moves)
+../train/probe.sh --dequantize --logprobs-only --tag bf16
+python3 ../train/qwen4_lora_probe.py compare --against base-logprobs-bf16.json
 ```
 
-(`OUT=~/.cache/gb10-train/probe-out`.) The setup whose dump moves toward the
-other side names the cause.
+(`EXTRA_ARGS` goes last on the command line, so it wins.) The setup whose
+dump moves toward the other side names the cause; any two dumps compare with
+`compare --logprobs A.json --against B.json`.
 
 ## How it runs
 
