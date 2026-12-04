@@ -130,6 +130,9 @@ WEIGHTS=nvfp4 ./serve.sh
   speed one.
 
 `MEM_FRACTION` empty takes the table's value; `MEM_FRACTION=0.7` overrides it.
+`SSM_DTYPE` (bfloat16; `float32` as the model config has it, which moves GDN
+decode to triton: FlashInfer's takes bfloat16 only), `GDN_PREFILL` /
+`GDN_DECODE` (flashinfer or triton) set the GDN layers' state and kernels.
 `KV_DTYPE` sets `--kv-cache-dtype`: `bf16` by default (the image's own `auto`
 means FP4 with MTP, see `config.sh`; ~20 KB a token in BF16).
 `CONTEXT_LENGTH`, `MAX_RUNNING`, `CHUNKED_PREFILL`, `EXTRA_ARGS` (appended

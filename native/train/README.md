@@ -28,16 +28,17 @@ KV gave identical numbers). Dumps from other setups, compared pairwise:
 # from native/sglang-qwen4; the dumps go next to base-logprobs.json (~/.cache/gb10-train/probe-out)
 ./serve.sh                                                  # 1. the server as it is
 python3 ../train/qwen4_lora_probe.py compare --save sglang.json --name sglang
-EXTRA_ARGS="--mamba-ssm-dtype float32" ./serve.sh           # 2. the model config's GDN state dtype
+SSM_DTYPE=float32 ./serve.sh                                # 2. the model config's GDN state dtype (decode on triton)
 python3 ../train/qwen4_lora_probe.py compare --save sglang-ssm32.json --name sglang-ssm32
-EXTRA_ARGS="--linear-attn-prefill-backend triton" ./serve.sh    # 3. the GDN prefill kernel
+GDN_PREFILL=triton ./serve.sh                               # 3. the GDN prefill kernel
 python3 ../train/qwen4_lora_probe.py compare --save sglang-triton.json --name sglang-triton
 # 4. server stopped: transformers with the experts in BF16 (how much FP8 alone moves)
 ../train/probe.sh --dequantize --logprobs-only --tag bf16
 python3 ../train/qwen4_lora_probe.py compare --against base-logprobs-bf16.json
 ```
 
-(`EXTRA_ARGS` goes last on the command line, so it wins.) The setup whose
+(FlashInfer's GDN decode takes a bfloat16 state only, so `SSM_DTYPE=float32`
+moves decode to triton by itself; prefill logprobs do not use decode.) The setup whose
 dump moves toward the other side names the cause; any two dumps compare with
 `compare --logprobs A.json --against B.json`.
 

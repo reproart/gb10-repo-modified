@@ -131,6 +131,15 @@ LORA_BACKEND="${LORA_BACKEND:-csgmv}"
 # boot instead of serving the stock model under its name.
 LORA_STRICT="${LORA_STRICT:-1}"
 
+# The GDN layers: the cookbook's FlashInfer kernels for prefill and decode, the
+# recurrent state kept in bfloat16 (the model config says float32). SSM_DTYPE=
+# float32 keeps it as the config has it; FlashInfer's decode then cannot run
+# (SGLang: bfloat16 only on SM100+), so decode moves to triton by itself.
+# GDN_PREFILL / GDN_DECODE: flashinfer or triton.
+SSM_DTYPE="${SSM_DTYPE:-bfloat16}"
+GDN_PREFILL="${GDN_PREFILL:-flashinfer}"
+GDN_DECODE="${GDN_DECODE:-flashinfer}"
+
 # --kv-cache-dtype for the 10 QSA layers. bf16 (default): the KV is small here
 # (2 KV heads x 256 x K and V x 10 layers = ~20 KB a token in BF16, ~5 GB for
 # 256K tokens), so a 4-bit cache saves little and risks quality on long

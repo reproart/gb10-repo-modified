@@ -36,6 +36,12 @@ case "$STRATEGY" in
   *) echo "STRATEGY must be mtp, dflash2 or off, not '$STRATEGY'" >&2; exit 2 ;;
 esac
 
+# SGLang: FlashInfer's GDN decode on SM100+ takes a bfloat16 state only.
+if [ "$SSM_DTYPE" != bfloat16 ] && [ "$GDN_DECODE" = flashinfer ]; then
+  echo "note: SSM_DTYPE=$SSM_DTYPE: GDN decode on triton (FlashInfer's needs a bfloat16 state)" >&2
+  GDN_DECODE=triton
+fi
+
 # The cookbook's memory fraction for this weights / strategy pair.
 if [ -z "$MEM_FRACTION" ]; then
   case "$WEIGHTS" in
@@ -194,9 +200,9 @@ args=(
   --tp 1
   --mem-fraction-static "$MEM_FRACTION"
   --qsa-indexer-dtype fp8_e4m3
-  --linear-attn-prefill-backend flashinfer
-  --linear-attn-decode-backend flashinfer
-  --mamba-ssm-dtype bfloat16
+  --linear-attn-prefill-backend "$GDN_PREFILL"
+  --linear-attn-decode-backend "$GDN_DECODE"
+  --mamba-ssm-dtype "$SSM_DTYPE"
   --enable-metrics
   --host "$HOST" --port "$PORT"
 )
