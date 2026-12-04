@@ -81,6 +81,31 @@ DFLASH_BLOCK="${DFLASH_BLOCK:-8}"
 # The target verifies against the full vocabulary, so answers do not change.
 DRAFT_VOCAB="${DRAFT_VOCAB:-0}"
 
+# LoRA adapters on the target, chosen per request (SGLang's multi-LoRA): a
+# request for "<SERVED_MODEL_NAME>:<name>" gets that adapter, the plain name the
+# stock model. Space- or comma-separated:
+#   NAME=DIR  a PEFT adapter (adapter_config.json + adapter_model.safetensors)
+#   random    a rank-16 random adapter for this checkpoint's attention, GDN and
+#             shared-expert modules (../scripts/random-lora.py, written once into
+#             CACHE_DIR by the container): answers should change a little
+#   zero      the same with B = 0: answers must stay byte-identical
+# then ../bench/lora_check.py. Train on transformers' names (>= 5.26.0 has
+# qwen4_moe): on Qwen's FP8 checkpoint only the routed experts and the PLE table
+# are FP8, the attention / GDN / shared-expert weights an adapter targets are the
+# BF16 originals. Unknown here: which modules SGLang's qwen4 accepts (strict
+# loading says), and LoRA together with the MTP / DFlash2 draft (STRATEGY=off if
+# it refuses).
+LORA="${LORA:-}"
+LORA_RANDOM_RANK="${LORA_RANDOM_RANK:-16}"
+# Rank buffers are sized for the largest adapter at boot; set it, with
+# LORA_TARGETS, to load bigger ones later through /load_lora_adapter.
+LORA_MAX_RANK="${LORA_MAX_RANK:-}"
+LORA_TARGETS="${LORA_TARGETS:-}"
+LORA_BACKEND="${LORA_BACKEND:-csgmv}"
+# --lora-strict-loading: an adapter whose names or shapes do not match fails the
+# boot instead of serving the stock model under its name.
+LORA_STRICT="${LORA_STRICT:-1}"
+
 # --mem-fraction-static; empty = the cookbook's value for WEIGHTS and STRATEGY.
 MEM_FRACTION="${MEM_FRACTION:-}"
 MAX_RUNNING="${MAX_RUNNING:-}"

@@ -63,6 +63,25 @@ if [ -n "$vocab_file" ]; then
   esac
 fi
 
+# LoRA: LORA -> lora_paths (NAME=DIR), random / zero written below once the
+# image and the checks are through.
+lora_paths=() lora_gen=()
+for item in ${LORA//,/ }; do
+  case "$item" in
+    0) continue ;;
+    random|zero)
+      name="$item"
+      dir="$CACHE_DIR/lora/$(basename "$MODEL_DIR")-$item-r$LORA_RANDOM_RANK"
+      [ -f "$dir/adapter_config.json" ] || lora_gen+=("$item=$dir") ;;
+    *=*) name="${item%%=*}" dir="${item#*=}"
+         [ -f "$dir/adapter_config.json" ] || { echo "LORA: no PEFT adapter (adapter_config.json) in $dir" >&2; exit 1; }
+         dir="$(cd "$dir" && pwd)" ;;
+    *) echo "LORA: '$item' is neither random, zero nor NAME=DIR" >&2; exit 2 ;;
+  esac
+  case "$name" in ''|*:*|*/*) echo "LORA: bad adapter name '$name' (no ':' or '/')" >&2; exit 2 ;; esac
+  lora_paths+=("$name=$dir")
+done
+
 # One server at a time.
 if pgrep -f "sglang.launch_server" >/dev/null 2>&1; then
   echo "an SGLang server is running: stop it first (sudo systemctl stop gb10-sglang, or Ctrl-C it)" >&2
@@ -93,6 +112,17 @@ fi
 
 mkdir -p "$CACHE_DIR"/{cache,triton}
 
+# The random / zero adapters, once per checkpoint, by the container's own python.
+for g in "${lora_gen[@]}"; do
+  kind="${g%%=*}" out="${g#*=}"
+  mkdir -p "$out"
+  echo "LORA: writing a $kind rank-$LORA_RANDOM_RANK adapter for $(basename "$MODEL_DIR") into $out"
+  docker run --rm --entrypoint python3 \
+    -v "$MODEL_DIR:$MODEL_DIR:ro" -v "$Q4_ROOT/../scripts:/gb10-scripts:ro" -v "$out:$out" \
+    "$ref" /gb10-scripts/random-lora.py "$MODEL_DIR" "$out" --rank "$LORA_RANDOM_RANK" \
+    $([ "$kind" = zero ] && echo --zero) || { rm -rf "$out"; echo "LORA: writing the $kind adapter failed" >&2; exit 1; }
+done
+
 envs=(MAX_JOBS=4 HF_HUB_OFFLINE=1)
 # shellcheck disable=SC2206  # EXTRA_ENV is a NAME=value list, split on purpose
 extra_env=($EXTRA_ENV)
@@ -113,6 +143,7 @@ docker_args=(
   -v "$CACHE_DIR/triton:/root/.triton"
 )
 [ "$STRATEGY" = dflash2 ] && docker_args+=(-v "$DRAFT_DIR:$DRAFT_DIR:ro")
+for p in "${lora_paths[@]}"; do docker_args+=(-v "${p#*=}:${p#*=}:ro"); done
 # BF16 maps the PLE table from NVMe: the checkpoint's own directory, so it is writable.
 [ "$WEIGHTS" = bf16 ] && [ "$MODEL_RO" = 1 ] && echo "note: WEIGHTS=bf16 maps the PLE table from the model directory; MODEL_RO=0 if the loader writes its cache there" >&2
 if [ -n "$vocab_file" ]; then
@@ -151,6 +182,13 @@ case "$STRATEGY" in
                   --speculative-dflash-block-size "$DFLASH_BLOCK" --speculative-draft-kv-cache-dtype bf16
                   --speculative-use-block-verification) ;;
 esac
+if [ "${#lora_paths[@]}" -gt 0 ]; then
+  args+=(--enable-lora --lora-paths "${lora_paths[@]}" --lora-backend "$LORA_BACKEND")
+  [ "$LORA_STRICT" = 1 ] && args+=(--lora-strict-loading)
+  [ -n "$LORA_MAX_RANK" ] && args+=(--max-lora-rank "$LORA_MAX_RANK")
+  # shellcheck disable=SC2086  # a list of module names
+  [ -n "$LORA_TARGETS" ] && args+=(--lora-target-modules ${LORA_TARGETS//,/ })
+fi
 [ "$MULTIMODAL" = 1 ] && args+=(--enable-multimodal)
 [ -n "$REASONING_PARSER" ] && args+=(--reasoning-parser "$REASONING_PARSER")
 [ -n "$TOOL_CALL_PARSER" ] && args+=(--tool-call-parser "$TOOL_CALL_PARSER")
@@ -172,6 +210,7 @@ echo "model   $MODEL_DIR ($WEIGHTS; revision $(head -1 "$MODEL_DIR/.cache/huggin
 echo "serve   $spec, mem $MEM_FRACTION, ctx ${CONTEXT_LENGTH:-model default}, running ${MAX_RUNNING:-SGLang default}," \
   "images/video $([ "$MULTIMODAL" = 1 ] && echo on || echo off)"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
+for p in "${lora_paths[@]}"; do echo "lora    \"$SERVED_MODEL_NAME:${p%%=*}\" <- ${p#*=}"; done
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
 echo
 if [ -n "$vocab_file" ]; then

@@ -109,10 +109,41 @@ The target verifies against the full vocabulary, so answers do not change; a
 token outside the list just cannot be drafted. Off by default until measured
 here: on GigaChat 4 a 32K list gave +6-9% (`../sglang-gigachat4/README.md`).
 
+## LoRA (`LORA`)
+
+SGLang's multi-LoRA: `LORA="name=/path/to/adapter ..."` loads PEFT adapters
+next to the stock model, and a request for `qwen4-35b:<name>` gets one (the
+plain `qwen4-35b` is the stock model). Two built-in test adapters, written once
+into `CACHE_DIR` by `../scripts/random-lora.py` inside the container, for the
+modules a "hooks" adapter would train (attention q/k/v/o, GDN `in_proj_qkv`,
+`in_proj_z`, `out_proj`, the shared expert; text layers only, not MTP or
+vision):
+
+```bash
+LORA="random zero" STRATEGY=off ./serve.sh
+python3 ../bench/lora_check.py     # random: answers change a little; zero: byte-identical
+LORA="random zero" ./serve.sh      # the same with MTP, and lora_check's speed section
+```
+
+What this settles before any training: whether SGLang's `qwen4` loads
+adapters with transformers' module names (strict loading fails the boot on a
+mismatch; `LORA_TARGETS` / `LORA_STRICT=0` to dig), whether LoRA runs together
+with the MTP draft, and what the LoRA kernels cost in decode speed.
+
+For training: transformers 5.26.0 (2026-12-04) has `qwen4_moe` (GDN through
+the hub's fla kernels with a PyTorch fallback, QSA as a top-k mask over SDPA,
+the experts as a loop over 3-D tensors, gradient checkpointing). On Qwen's FP8
+checkpoint only the routed experts and the PLE n-gram table are FP8
+(`quantization_config.modules_to_not_convert` lists everything else), so the
+weights such an adapter trains are the BF16 originals there, and FP8 is also
+the base it would be served on.
+
 ## Unknowns
 
 - Whether the image's kernels (QSA indexer, FlashInfer GDN, the PLE paths)
   run as the cookbook says on SM121; the cookbook's Spark numbers are its own.
+- Which LoRA modules SGLang's qwen4 accepts, and LoRA with the drafts
+  (`LORA=random`, above).
 - Russian draft acceptance for MTP and DFlash2 (Flash-Next's DFlash2 lost
   most of its gain on Russian prose); `perf.py --only decode-ru` answers it.
 - `image.lock` pins a moving tag's build of 2026-12-04; to move on purpose:
