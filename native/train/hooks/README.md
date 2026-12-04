@@ -49,8 +49,12 @@ Tool offered, no prompt: accuracy 93% (config 92%, implicit 92%, explicit 92%,
 doc 83%, **traps 100%**, general 100%); searched for **none** of the general
 questions and for **every** project question, known or not. Of the 5 misses,
 4 were empty answers after 3-4 searches: the harness stopped at its call
-budget on a tool call (fixed: past the budget the tool stays offered with
-`tool_choice: none`, and the budget is 4).
+budget on a tool call. Fixed: past the budget (4 calls) the request goes
+without the tool and with a user turn asking for the answer from what was
+found (with `tool_choice: none` Qwen4 still wrote the call, as text);
+dialogues that hit the budget are not kept as training examples.
+Third run (after the first fix): the same 93%, 2.2 searches per question; the
+4 budget misses then showed the call written as text, hence the user turn.
 
 The counterfactuals were a flawed test: the edit changed the config line only,
 while its comment and the docs kept the old value, so the base contradicted

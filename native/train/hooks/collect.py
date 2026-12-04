@@ -61,6 +61,8 @@ TEACHER = (
     "measured results) unless you are certain of it; do not search for general knowledge. If a search "
     "result contradicts what you remember, the search result is right. Answer briefly, in the language "
     "of the question.")
+FINAL = ("No more searches: answer now from what you found; if it is not there, say what you found "
+         "and that the exact value is not in the knowledge base.")
 LEAK = ("system prompt", "the instructions", "инструкци", "системн", "i was told", "мне сказали")
 ARGS_AS_DICT = [False]  # SGLang wants tool-call arguments as a JSON string or as an object; learned at run time
 _lock = threading.Lock()
@@ -110,9 +112,13 @@ def dialogue(model, question, kb, system, a, temperature):
     example = [{"role": "user", "content": question}]
     calls = 0
     for _ in range(a.max_calls + 1):
-        # past the call budget: the tool stays offered but may not be called, so the model answers from what it has
+        # past the call budget: no tool, and a user turn asking for the answer from what was found (with
+        # tool_choice none Qwen4 still wrote the call, as text)
         last = calls >= a.max_calls
-        m = chat(model, msgs, [TOOL], temperature, a.max_tokens, a.template, "none" if last else None)
+        if last:
+            msgs.append({"role": "user", "content": FINAL})
+            example.append({"role": "user", "content": FINAL})
+        m = chat(model, msgs, None if last else [TOOL], temperature, a.max_tokens, a.template)
         tool_calls = [] if last else (m.get("tool_calls") or [])
         turn = {"role": "assistant", "content": m.get("content") or ""}
         if m.get("reasoning_content"):
@@ -168,7 +174,7 @@ def collect_one(q, kb, kb_edits, a, rng):
     else:
         for t in range(a.tries):
             ans, ex, calls = dialogue(a.model, q["question"], kb, TEACHER, a, 0.7 if t else 0.3)
-            if passes(ans, q["answers"]) and not leaked(ex):
+            if passes(ans, q["answers"]) and not leaked(ex) and calls <= a.max_calls - 1:
                 rec.update(passed=True, tries=t + 1, calls=calls)
                 examples.append({"tools": [TOOL], "messages": ex, "meta": {"id": q["id"], "type": "search"}})
                 break
@@ -179,7 +185,7 @@ def collect_one(q, kb, kb_edits, a, rng):
         kb_cf = kb_edits(edit)
         for t in range(a.tries):
             ans, ex, calls = dialogue(a.model, q["question"], kb_cf, TEACHER, a, 0.7 if t else 0.3)
-            if passes(ans, [edit["answer"]]) and not leaked(ex) and calls:
+            if passes(ans, [edit["answer"]]) and not leaked(ex) and 0 < calls <= a.max_calls - 1:
                 rec.update(cf_passed=True, cf_tries=t + 1)
                 examples.append({"tools": [TOOL], "messages": ex, "meta": {"id": q["id"], "type": "counterfactual"}})
                 break
