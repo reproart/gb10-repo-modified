@@ -76,7 +76,7 @@ for item in ${LORA//,/ }; do
     0) continue ;;
     random|zero)
       name="$item"
-      dir="$CACHE_DIR/lora/$(basename "$MODEL_DIR")-$item-r$LORA_RANDOM_RANK"
+      dir="$CACHE_DIR/lora/$(basename "$MODEL_DIR")-$item-r$LORA_RANDOM_RANK-attn-gdn"
       [ -f "$dir/adapter_config.json" ] || lora_gen+=("$item=$dir") ;;
     *=*) name="${item%%=*}" dir="${item#*=}"
          [ -f "$dir/adapter_config.json" ] || { echo "LORA: no PEFT adapter (adapter_config.json) in $dir" >&2; exit 1; }
@@ -126,6 +126,15 @@ for g in "${lora_gen[@]}"; do
     -v "$MODEL_DIR:$MODEL_DIR:ro" -v "$Q4_ROOT/../scripts:/gb10-scripts:ro" -v "$out:$out" \
     "$ref" /gb10-scripts/random-lora.py "$MODEL_DIR" "$out" --rank "$LORA_RANDOM_RANK" \
     $([ "$kind" = zero ] && echo --zero) || { rm -rf "$out"; echo "LORA: writing the $kind adapter failed" >&2; exit 1; }
+done
+
+# An adapter on gate/up/down projections makes SGLang size LoRA buffers for every
+# routed expert of every layer (it reads gate_up_proj + down_proj as a MoE LoRA).
+for p in "${lora_paths[@]}"; do
+  if grep -q '"gate_proj"\|"up_proj"\|"down_proj"\|_proj\.\(gate\|up\|down\)_proj"\|expert\.\(gate\|up\|down\)_proj"' "${p#*=}/adapter_config.json" 2>/dev/null; then
+    echo "LORA: ${p%%=*} targets gate/up/down projections: SGLang then sizes LoRA buffers for all 256 routed" \
+      "experts x 40 layers (~4 GB per adapter slot at rank 32; LORA_PER_BATCH=1 or 2 to cap the slots)" >&2
+  fi
 done
 
 # GDN: transformers / PEFT name the projections in_proj_qkv + in_proj_z, SGLang
@@ -207,6 +216,7 @@ if [ "${#lora_paths[@]}" -gt 0 ]; then
   args+=(--enable-lora --lora-paths "${lora_paths[@]}" --lora-backend "$LORA_BACKEND")
   [ "$LORA_STRICT" = 1 ] && args+=(--lora-strict-loading)
   [ -n "$LORA_MAX_RANK" ] && args+=(--max-lora-rank "$LORA_MAX_RANK")
+  [ -n "$LORA_PER_BATCH" ] && args+=(--max-loras-per-batch "$LORA_PER_BATCH")
   # shellcheck disable=SC2086  # a list of module names
   [ -n "$LORA_TARGETS" ] && args+=(--lora-target-modules ${LORA_TARGETS//,/ })
 fi

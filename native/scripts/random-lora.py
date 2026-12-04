@@ -18,6 +18,11 @@ module by module. Only 2-D BF16 / FP16 / FP32 weights are targeted: an FP8 or
 packed FP4 target would need its scales, and on Qwen4's FP8 and NVFP4
 checkpoints the default targets (attention, GDN, shared expert) are BF16.
 
+Not by default: the shared expert's gate / up / down. SGLang reads gate_up_proj
+and down_proj in an adapter's targets as a LoRA on the MoE layers and sizes
+buffers for every routed expert (Qwen4: 256 x 40 layers, ~34 GB for 8 adapter
+slots at rank 32), so an adapter on the shared expert costs that memory.
+
 Needs torch and safetensors (the serving containers have both).
 """
 
@@ -36,8 +41,7 @@ except ImportError as e:
     sys.exit(f"needs torch and safetensors ({e}); run it inside the serving container")
 
 DEFAULT_TARGETS = ("self_attn.q_proj,self_attn.k_proj,self_attn.v_proj,self_attn.o_proj,"
-                   "linear_attn.in_proj_qkv,linear_attn.in_proj_z,linear_attn.out_proj,"
-                   "shared_expert.gate_proj,shared_expert.up_proj,shared_expert.down_proj")
+                   "linear_attn.in_proj_qkv,linear_attn.in_proj_z,linear_attn.out_proj")
 DEFAULT_PREFIX = r"model\.language_model\.layers\.\d+\."
 FLOAT = {"BF16", "F16", "F32"}
 
@@ -47,7 +51,8 @@ def main():
     ap.add_argument("model_dir", type=Path)
     ap.add_argument("out_dir", type=Path)
     ap.add_argument("--targets", default=DEFAULT_TARGETS,
-                    help="comma-separated module name suffixes (default: attention, GDN, shared expert)")
+                    help="comma-separated module name suffixes (default: attention and GDN; "
+                         "add shared_expert.gate_proj,... for the shared expert, but see the note)")
     ap.add_argument("--prefix", default=DEFAULT_PREFIX,
                     help="regex a module path must start with (default: the text layers, not MTP or vision)")
     ap.add_argument("--rank", type=int, default=16)

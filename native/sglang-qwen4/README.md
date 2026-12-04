@@ -188,8 +188,7 @@ next to the stock model, and a request for `qwen4-35b:<name>` gets one (the
 plain `qwen4-35b` is the stock model). Two built-in test adapters, written once
 into `CACHE_DIR` by `../scripts/random-lora.py` inside the container, for the
 modules a "hooks" adapter would train (attention q/k/v/o, GDN `in_proj_qkv`,
-`in_proj_z`, `out_proj`, the shared expert; text layers only, not MTP or
-vision):
+`in_proj_z`, `out_proj`; text layers only, not MTP or vision):
 
 ```bash
 LORA="random zero" STRATEGY=off ./serve.sh
@@ -216,6 +215,12 @@ Two fixes the image needs for this (made at each start when `LORA` is set):
   adapter whose `target_modules` name `in_proj_qkv` into
   `CACHE_DIR/lora/fused/<name>` and serves that (the log says so); the
   rank SGLang reports is the doubled one.
+
+Not the shared expert: SGLang reads `gate_up_proj` + `down_proj` in an
+adapter's targets as a LoRA on the MoE layers and sizes buffers for all 256
+routed experts of all 40 layers per adapter slot (8 slots by default); with a
+rank-16 adapter on the shared expert the first boot ran short by ~34 GB.
+`serve.sh` warns about such adapters; `LORA_PER_BATCH=1` caps the slots.
 
 What this settles before any training: whether SGLang's `qwen4` loads
 adapters with transformers' module names (strict loading fails the boot on a
