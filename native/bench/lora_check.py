@@ -21,7 +21,10 @@ name is the stock model. Three sections:
    model sometimes declines; --prompts adds a file (JSON lines or an array in
    bench/answers.py's shapes, or one question per line). An adapter whose
    answers are all byte-identical to the stock ones is flagged: it is loaded but
-   moves nothing (or is not applied).
+   moves nothing (or is not applied). Last, the stock model is asked again
+   (--no-control skips it): if its own greedy answers do not repeat byte for
+   byte on this server (batch shape, kernel choice), "differs" alone does not
+   show an adapter at work, and a zero adapter cannot be expected identical.
 3. speed (--runs, 0 = skip): single-stream decode tok/s on bench/common.py's code
    and Russian prompts, the median of the runs, for the stock model and each
    adapter, with the draft's accept_len read right after each prompt's runs
@@ -113,9 +116,10 @@ def section_adapters(base, wanted):
     return ok
 
 
-def section_answers(base, adapters, items, max_tokens):
+def section_answers(base, adapters, items, max_tokens, control=True):
     print(f"\n== 2. answers (temperature 0, thinking off, {max_tokens} tokens)")
-    names = [base] + [f"{base}:{a}" for a in adapters]
+    again = f"{base} (again)"
+    names = [base] + [f"{base}:{a}" for a in adapters] + ([again] if control else [])
     refusals = {n: 0 for n in names}
     same = {n: 0 for n in names[1:]}
     for item in items:
@@ -123,7 +127,7 @@ def section_answers(base, adapters, items, max_tokens):
         stock = None
         for n in names:
             try:
-                text = ask(n, item["messages"], max_tokens)
+                text = ask(base if n == again else n, item["messages"], max_tokens)
             except Exception as e:  # noqa: BLE001 - one failed request is a row, not the end
                 print(f"    {n}: ERROR {e}")
                 continue
@@ -148,9 +152,17 @@ def section_answers(base, adapters, items, max_tokens):
         extra = ""
         if n in same:
             extra = f", {same[n]} of {len(items)} byte-identical to stock"
-            if same[n] == len(items) and items:
+            if same[n] == len(items) and items and n != again:
                 extra += "  <- WARN: moves nothing (not applied?)"
         print(f"    {n:<34} refusal-like {refusals[n]} of {len(items)}{extra}")
+    if control and items:
+        if same[again] == len(items):
+            print("  the stock model repeats itself byte for byte: a row that differs is the adapter"
+                  " (a zero adapter should then be identical)")
+        else:
+            print(f"  the stock model itself changed {len(items) - same[again]} of {len(items)} answers on a"
+                  " second ask (greedy decoding is not bit-exact here: batch shape, kernels): 'differs'"
+                  " alone does not show an adapter at work; compare how early and how much")
 
 
 def section_speed(base, adapters, runs, max_tokens):
@@ -195,6 +207,8 @@ def main():
     ap.add_argument("--max-tokens", type=int, default=300, help="per answer in section 2")
     ap.add_argument("--runs", type=int, default=3, help="decode runs per prompt in section 3 (0 = skip)")
     ap.add_argument("--speed-tokens", type=int, default=512)
+    ap.add_argument("--no-control", action="store_true",
+                    help="skip asking the stock model a second time (the determinism control in section 2)")
     args = ap.parse_args()
 
     base = common.MODEL
@@ -211,7 +225,7 @@ def main():
     if args.prompts:
         items += load_questions(args.prompts)
     if items:
-        section_answers(base, adapters, items, args.max_tokens)
+        section_answers(base, adapters, items, args.max_tokens, control=not args.no_control)
     if args.runs > 0:
         section_speed(base, adapters, args.runs, args.speed_tokens)
     return 0 if ok else 1
