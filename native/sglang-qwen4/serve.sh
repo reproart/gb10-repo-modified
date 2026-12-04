@@ -47,7 +47,11 @@ fi
 
 # Draft vocabulary: a name, or a file (.json from bench/draft_vocab.py, .npy, .pt).
 vocab_file=""
-[ "$DRAFT_VOCAB" = auto ] && DRAFT_VOCAB=$([ "$STRATEGY" = mtp ] && echo ru || echo 0)
+if [ "$DRAFT_VOCAB" = auto ]; then
+  if [ "$STRATEGY" != mtp ]; then DRAFT_VOCAB=0
+  elif [ -f "$DRAFT_VOCAB_OWN" ]; then DRAFT_VOCAB="$DRAFT_VOCAB_OWN"
+  else DRAFT_VOCAB=ru; fi
+fi
 case "$DRAFT_VOCAB" in
   ''|0) ;;
   ru) vocab_file="$Q4_ROOT/../vllm-flash-ar/src/draft_vocab_ru_65536.npy" ;;

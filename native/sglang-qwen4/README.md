@@ -116,17 +116,35 @@ the sorted id list SGLang's `--speculative-token-map` reads (`torch.save`, at
 
 | `DRAFT_VOCAB` | list |
 |---|---|
-| `auto` (default) | `ru` with `STRATEGY=mtp`, off otherwise |
+| `auto` (default) | with `STRATEGY=mtp`: `draft-vocab-32768.json` here when it exists, else `ru`; off otherwise |
 | `0` | off |
 | `ru` | `../vllm-flash-ar/src/draft_vocab_ru_65536.npy`: 49,152 English / code ids + 16,384 Russian ones |
 | `en` | `../models/vocab/qwen3.8-flash-next-draft-vocab-65536.pt` (English / code) |
 | `<file>` | a `.json` from `../bench/draft_vocab.py`, an `.npy` or a `.pt` list |
 
 The target verifies against the full vocabulary, so answers do not change; a
-token outside the list just cannot be drafted. Measured: +20-26% (above). A
-list built from Qwen4's own answers (`../bench/draft_vocab.py --tokenizer
-$MODEL_DIR/tokenizer-compat/tokenizer.json`, 32K as on GigaChat 4) may do
-better still.
+token outside the list just cannot be drafted. Measured: +20-26% (above).
+
+Qwen4's own list, from its answers (Russian / English prose and code, thinking
+off and on), with the server up:
+
+```bash
+python3 ../bench/draft_vocab.py \
+  --tokenizer /models/Qwen/Qwen4-35B-A3B-FP8/tokenizer-compat/tokenizer.json \
+  --out draft-vocab-{n}.json --n 24576 32768 49152 65536 --rounds 6 \
+  --counts draft-vocab-counts.json --compare ../vllm-flash-ar/src/draft_vocab_ru_65536.npy
+# then, one server each: perf.py --only decode decode-ru decode-en
+DRAFT_VOCAB=$PWD/draft-vocab-32768.json ./serve.sh
+DRAFT_VOCAB=$PWD/draft-vocab-49152.json ./serve.sh
+```
+
+It prints each list's held-out coverage (the share of the model's tokens a
+list can draft) next to the `ru` list's on the same answers. A smaller list
+reads less of the head (32K rows: 0.13 GB a draft step, against 0.27 GB for
+65K) but misses more tokens; the speed decides. `--counts` keeps the tally, so
+another size is rebuilt in seconds (`GB10_MODEL=qwen4-35b`, no server). Once
+`draft-vocab-32768.json` is here, `auto` takes it (`DRAFT_VOCAB_OWN` names
+another file).
 
 ## LoRA (`LORA`)
 
