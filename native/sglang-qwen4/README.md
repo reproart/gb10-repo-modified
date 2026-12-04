@@ -130,7 +130,8 @@ WEIGHTS=nvfp4 ./serve.sh
   speed one.
 
 `MEM_FRACTION` empty takes the table's value; `MEM_FRACTION=0.7` overrides it.
-`KV_DTYPE` sets `--kv-cache-dtype` (empty: the image's FP4).
+`KV_DTYPE` sets `--kv-cache-dtype`: `bf16` by default (the image's own `auto`
+means FP4 with MTP, see `config.sh`; ~20 KB a token in BF16).
 `CONTEXT_LENGTH`, `MAX_RUNNING`, `CHUNKED_PREFILL`, `EXTRA_ARGS` (appended
 last, so they win) and `EXTRA_ENV` work as in the other directories.
 
@@ -260,6 +261,7 @@ the base it would be served on.
 - Whether a DFlash2 draft trained on Russian answers (SpecForge, from Qwen4's
   own outputs) closes the prose gap: RadixArk's accepts 1.6 on Russian, 5.1
   on code.
-- The image's FP4 KV cache on long contexts (`KV_DTYPE=fp8_e4m3` / `bf16` to compare).
+- MTP speed with the BF16 KV cache (the default since; the MTP rows above ran
+  the image's FP4 KV), and `KV_DTYPE=fp8_e4m3`.
 - `image.lock` pins a moving tag's build of 2026-12-04; to move on purpose:
   `rm image.lock && EXPECT_PREFIX= ./pull.sh`.
