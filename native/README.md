@@ -980,7 +980,9 @@ Apache-2.0) in `lmsysorg/sglang:qwen4`, pinned in `image.lock`, with the
 SGLang cookbook's DGX Spark recipe as knobs: FP8 (default), RadixArk's NVFP4
 or BF16 weights (`WEIGHTS`), the MTP head or RadixArk's DFlash2 draft
 (`STRATEGY`). Its tokenizer is Flash-Next's, so `DRAFT_VOCAB=ru|en` reuses
-Flash-Next's draft lists. Not run here yet.
+Flash-Next's draft lists, `ru` by default. Measured (FP8, MTP + `ru` list,
+one stream): 65.4 tok/s code, 46.7 Russian prose, 48.7 English prose; the
+list alone is +20-26%.
 
 ## Ling-3.2-air on vLLM: `vllm-ling/`
 

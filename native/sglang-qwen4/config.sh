@@ -77,9 +77,15 @@ DFLASH_BLOCK="${DFLASH_BLOCK:-8}"
 #        + 16,384 Russian ones; on Flash-Next it lifted Russian prose)
 #   en   ../models/vocab/qwen3.8-flash-next-draft-vocab-65536.pt (English / code)
 #   <file>  a .json from ../bench/draft_vocab.py, an .npy or a .pt list
-#   0    off (default until measured here)
+#   auto ru with STRATEGY=mtp, off otherwise (default)
+#   0    off
 # The target verifies against the full vocabulary, so answers do not change.
-DRAFT_VOCAB="${DRAFT_VOCAB:-0}"
+# Why it pays here: the MTP draft shares the 248,320-row BF16 head (1.0 GB read
+# per draft step, 3 steps a round); 65,536 rows read 0.27 GB. Measured
+# (2026-12-04, FP8, MTP 3/1/4, one stream, thinking off): ru 65.4 / 46.7 /
+# 48.7 tok/s code / Russian / English against 52.7 / 37.1 / 40.7 without a list
+# (+24% / +26% / +20%).
+DRAFT_VOCAB="${DRAFT_VOCAB:-auto}"
 
 # LoRA adapters on the target, chosen per request (SGLang's multi-LoRA): a
 # request for "<SERVED_MODEL_NAME>:<name>" gets that adapter, the plain name the
@@ -105,6 +111,12 @@ LORA_BACKEND="${LORA_BACKEND:-csgmv}"
 # --lora-strict-loading: an adapter whose names or shapes do not match fails the
 # boot instead of serving the stock model under its name.
 LORA_STRICT="${LORA_STRICT:-1}"
+
+# --kv-cache-dtype for the 10 QSA layers; empty = the image's choice, which was
+# fp4_e4m3_block16 (FP4 KV) in the first runs. The KV is small here (2 KV heads,
+# 10 layers: ~10 KB a token in BF16), so fp8_e4m3 or bf16 cost little memory;
+# whether FP4 costs quality on long contexts is not measured.
+KV_DTYPE="${KV_DTYPE:-}"
 
 # --mem-fraction-static; empty = the cookbook's value for WEIGHTS and STRATEGY.
 MEM_FRACTION="${MEM_FRACTION:-}"

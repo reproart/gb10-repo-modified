@@ -16,18 +16,33 @@ The model is not in an SGLang release or in main (2026-12-04); SGLang's
 cookbook names `lmsysorg/sglang:qwen4` (multi-arch) and gives a DGX Spark
 recipe. This directory runs that image, pinned by digest in `image.lock`
 (`a574b8c4d271...`, pushed 2026-12-04 02:08 UTC), with the recipe as knobs,
-as `../sglang-inkling/` and `../sglang-gigachat4/` run theirs. **Not run on a
-Spark yet**: everything below is the cookbook's, not a measurement.
+as `../sglang-inkling/` and `../sglang-gigachat4/` run theirs.
 
 ```bash
 ../scripts/mem-prep.sh idle && hf download Qwen/Qwen4-35B-A3B-FP8 \
   --revision 4d35041fcd017a5608bd83bb65388757919d029c \
   --local-dir /models/Qwen/Qwen4-35B-A3B-FP8
 ./pull.sh                        # the container (~16 GB compressed), the digest in image.lock
-./serve.sh                       # FP8, MTP; http://<host>:8888/v1, "qwen4-35b"
+./serve.sh                       # FP8, MTP + the ru draft vocabulary; http://<host>:8888/v1, "qwen4-35b"
 python3 ../bench/perf.py --only decode decode-ru decode-en
-DRAFT_VOCAB=ru ./serve.sh        # the MTP draft on Flash-Next's Russian-weighted list
 ```
+
+## Measured
+
+2026-12-04, FP8, MTP 3/1/4, `../bench/perf.py`, one stream, thinking off,
+image `a574b8c4d271` (SGLang 0.5.24.dev1+gcd1dc28; it chose an FP4 KV cache,
+`fp4_e4m3_block16`, see `KV_DTYPE`):
+
+| | code | Russian prose | English prose |
+|---|---|---|---|
+| MTP, `DRAFT_VOCAB=0` | 52.7 tok/s (accept 3.1) | 37.1 (1.7) | 40.7 (2.2) |
+| MTP, `DRAFT_VOCAB=ru` (default) | **65.4** (2.8) | **46.7** (2.0) | **48.7** (2.0) |
+
+The list pays for itself because the MTP draft shares the model's 248,320-row
+BF16 head: 1.0 GB read per draft step, 3 steps a round, against 0.27 GB for
+65,536 rows. Next to the other lanes: GigaChat 4 (MTP + 32K list) 64.1 / 46.7 /
+43.3, Flash-Next on vLLM 0.34 79.8 / 49.3 (Russian). Not measured yet: NVFP4,
+DFlash2, HumanEval, other `MTP_STEPS`.
 
 One server at a time: `serve.sh` refuses next to the SGLang service or any
 other model container, and they refuse next to it.
@@ -87,6 +102,7 @@ WEIGHTS=nvfp4 ./serve.sh
   speed one.
 
 `MEM_FRACTION` empty takes the table's value; `MEM_FRACTION=0.7` overrides it.
+`KV_DTYPE` sets `--kv-cache-dtype` (empty: the image's FP4).
 `CONTEXT_LENGTH`, `MAX_RUNNING`, `CHUNKED_PREFILL`, `EXTRA_ARGS` (appended
 last, so they win) and `EXTRA_ENV` work as in the other directories.
 
@@ -100,14 +116,17 @@ the sorted id list SGLang's `--speculative-token-map` reads (`torch.save`, at
 
 | `DRAFT_VOCAB` | list |
 |---|---|
-| `0` (default) | off |
-| `ru` | `../vllm-flash-ar/src/draft_vocab_ru_65536.npy`: 49,152 English / code ids + 16,384 Russian ones (on Flash-Next it lifted Russian prose) |
+| `auto` (default) | `ru` with `STRATEGY=mtp`, off otherwise |
+| `0` | off |
+| `ru` | `../vllm-flash-ar/src/draft_vocab_ru_65536.npy`: 49,152 English / code ids + 16,384 Russian ones |
 | `en` | `../models/vocab/qwen3.8-flash-next-draft-vocab-65536.pt` (English / code) |
 | `<file>` | a `.json` from `../bench/draft_vocab.py`, an `.npy` or a `.pt` list |
 
 The target verifies against the full vocabulary, so answers do not change; a
-token outside the list just cannot be drafted. Off by default until measured
-here: on GigaChat 4 a 32K list gave +6-9% (`../sglang-gigachat4/README.md`).
+token outside the list just cannot be drafted. Measured: +20-26% (above). A
+list built from Qwen4's own answers (`../bench/draft_vocab.py --tokenizer
+$MODEL_DIR/tokenizer-compat/tokenizer.json`, 32K as on GigaChat 4) may do
+better still.
 
 ## LoRA (`LORA`)
 
@@ -140,11 +159,11 @@ the base it would be served on.
 
 ## Unknowns
 
-- Whether the image's kernels (QSA indexer, FlashInfer GDN, the PLE paths)
-  run as the cookbook says on SM121; the cookbook's Spark numbers are its own.
+- NVFP4 and BF16 weights, DFlash2 and HumanEval on this box (FP8 + MTP runs).
 - Which LoRA modules SGLang's qwen4 accepts, and LoRA with the drafts
   (`LORA=random`, above).
-- Russian draft acceptance for MTP and DFlash2 (Flash-Next's DFlash2 lost
-  most of its gain on Russian prose); `perf.py --only decode-ru` answers it.
+- DFlash2 on Russian prose (Flash-Next's lost most of its gain there); MTP
+  accepts 2.0 tokens a step on Russian against 2.8 on code.
+- The image's FP4 KV cache on long contexts (`KV_DTYPE=fp8_e4m3` / `bf16` to compare).
 - `image.lock` pins a moving tag's build of 2026-12-04; to move on purpose:
   `rm image.lock && EXPECT_PREFIX= ./pull.sh`.
