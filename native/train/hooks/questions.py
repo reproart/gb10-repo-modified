@@ -12,8 +12,13 @@ Three kinds:
            "the base wins over memory" examples and the changed-facts test.
   doc      written by hand from the documentation (curated.jsonl): measurements,
            findings, why-questions with a short checkable answer.
+  trap     natural questions about this setup where general knowledge suggests a
+           plausible wrong answer (traps.jsonl: SGLang's default port is 30000,
+           ours 8888): the cases a hook is for.
   general  general knowledge the model should answer without searching
            (general.jsonl): the "do not search" side.
+Half the config questions (by a hash of the id) are phrased without "this
+repository": the lane's name is the only cue.
 
 Every question has a split (train / eval, fixed by a hash of its id, ~20%
 eval), so the eval set never leaks into training data.
@@ -88,14 +93,20 @@ def config_questions(rng):
                  else f"в линии {x['lane']}") if ru else (
                 f"in the {x['lane'].split(' ', 1)[1]} profile" if x["lane"].startswith("profile")
                 else f"in the {x['lane']} lane")
-        q = (f"Какое значение по умолчанию у {x['var']} {where} этого репозитория?" if ru
-             else f"What is the default value of {x['var']} {where} of this repository?")
+        implicit = int(hashlib.sha1(qid.encode()).hexdigest()[4:8], 16) % 2 == 0
+        name = x["lane"].split(" ", 1)[1] if x["lane"].startswith("profile") else x["lane"]
+        if implicit:  # no "this repository": the lane's name is the only cue that it is ours
+            q = (f"А какой {x['var']} по умолчанию у {name}?" if ru else f"What's the default {x['var']} for {name}?")
+        else:
+            q = (f"Какое значение по умолчанию у {x['var']} {where} этого репозитория?" if ru
+                 else f"What is the default value of {x['var']} {where} of this repository?")
         new = counterfactual(x["var"], x["value"], by_var[x["var"]], rng)
         edit = None
         if new:
             edit = {"old": x["line"], "new": x["line"].replace(f"-{x['value']}}}", f"-{new}}}", 1),
                     "answer": new}
-        out.append({"id": qid, "kind": "config", "lang": "ru" if ru else "en", "question": q,
+        out.append({"id": qid, "kind": "config", "style": "implicit" if implicit else "explicit",
+                    "lang": "ru" if ru else "en", "question": q,
                     "answers": [x["value"]], "source": x["path"], "edit": edit})
     return out
 
@@ -121,26 +132,26 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     rng = random.Random(a.seed)
-    qs = config_questions(rng) + load_jsonl(HERE / "curated.jsonl", "doc") + load_jsonl(HERE / "general.jsonl",
-                                                                                       "general")
+    qs = (config_questions(rng) + load_jsonl(HERE / "curated.jsonl", "doc") + load_jsonl(HERE / "traps.jsonl", "trap")
+          + load_jsonl(HERE / "general.jsonl", "general"))
     ids = Counter(q["id"] for q in qs)
     dup = [i for i, n in ids.items() if n > 1]
     if dup:
         raise SystemExit(f"duplicate ids: {dup[:5]}")
     for q in qs:
-        q["split"] = split_of(q["id"], a.eval_share)
+        q["split"] = q.get("split") or split_of(q["id"], a.eval_share)  # a file may fix it (traps.jsonl does)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     with open(a.out, "w") as f:
         for q in qs:
             f.write(json.dumps(q, ensure_ascii=False) + "\n")
     c = Counter((q["kind"], q["split"]) for q in qs)
     print(f"{len(qs)} questions -> {a.out}")
-    for kind in ("config", "doc", "general"):
+    for kind in ("config", "doc", "trap", "general"):
         print(f"   {kind:<8} train {c[(kind, 'train')]:>4}  eval {c[(kind, 'eval')]:>4}"
               + (f"  (with an edit: {sum(1 for q in qs if q['kind'] == kind and q.get('edit'))})"
                  if kind == "config" else ""))
     if a.show:
-        for kind in ("config", "doc", "general"):
+        for kind in ("config", "doc", "trap", "general"):
             for q in [q for q in qs if q["kind"] == kind][: a.show]:
                 print(f"   [{q['id']}] {q['question']}  ->  {q['answers']}"
                       + (f"  (edit -> {q['edit']['answer']})" if q.get("edit") else ""))
