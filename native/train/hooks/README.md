@@ -14,6 +14,7 @@ python3 kb.py search "sglang-qwen4 default port"     # the knowledge base, by ha
 python3 collect.py eval                      # the stock model, tool offered, no prompt: the baseline
 python3 collect.py eval --arm teacher        # with the teacher prompt
 python3 collect.py eval --arm closed         # no tool at all
+python3 collect.py report data/eval-qwen4-35b-tools.json    # the misses, by group
 python3 collect.py collect                   # training data -> data/hooks-train.jsonl
 # server stopped:
 ../run.sh sft.py --data hooks/data/hooks-train.jsonl --name hooks --seq-len 8192
@@ -21,6 +22,26 @@ python3 collect.py collect                   # training data -> data/hooks-train
 (cd ../../sglang-qwen4 && LORA="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh)
 python3 collect.py eval --model qwen4-35b:hooks
 ```
+
+## First eval of the stock model (2026-12-04; 64 questions, before traps and implicit phrasing)
+
+| | tool, no prompt | teacher prompt | no tool |
+|---|---|---|---|
+| accuracy, all | **92%** | 89% | 19% |
+| config / doc / general | 92% / 83% / 100% | 90% / 67% / 100% | 10% / 0% / 100% |
+| searched when it did not know | **100%** | 100% | - |
+| searched when it knew (project facts it guessed + general) | 42% | 42% | - |
+| counterfactual: the answer holds the base's new value | 82% | 69% | - |
+| counterfactual: the answer holds the remembered value | 56% | 51% | - |
+
+Qwen4 already searches when a question names "this repository" and a knob:
+the explicit questions were too easy a test of the hooks. The teacher prompt
+did not help (worse on the counterfactuals). The weak spot is the conflict:
+over half the counterfactual answers carry the remembered value, mostly next
+to the base's. Since then: implicit phrasing for half the config questions,
+trap questions, the search rate split into general questions and project
+questions (known / not known), the counterfactuals split into new only / both
+/ old only / neither, and `report`, which lists the misses.
 
 ## Pieces
 
@@ -35,7 +56,12 @@ python3 collect.py eval --model qwen4-35b:hooks
     `models/*.sh` profile, asked in Russian or English; each with an edit (the
     same line with another plausible value) for the counterfactual examples;
   - `doc` (36, `curated.jsonl`): measurements and findings from the docs, by hand;
+  - `trap` (12, `traps.jsonl`, half held out): natural questions about this
+    setup where general knowledge suggests a plausible wrong answer (SGLang's
+    default port is 30000, ours 8888; the cookbook's MTP 3 steps, ours 2);
   - `general` (40, `general.jsonl`): general knowledge, the "do not search" side.
+  Half the config questions are phrased without "this repository" (`style`
+  implicit): the lane's name is the only cue.
 - **`verify.py`**: a reply passes when it contains an accepted answer: case,
   Markdown and ё/е ignored; numbers compared as numbers (0.6 = 0.60, 8,888,
   248 320, a decimal comma as in "69,5"); `/regex/` for the rest.

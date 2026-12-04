@@ -185,7 +185,8 @@ def collect_one(q, kb, kb_edits, a, rng):
 
 
 def eval_one(q, kb, kb_edits, a, knows):
-    rec = {"id": q["id"], "kind": q["kind"], "needed": not knows.get(q["id"], q["kind"] == "general")}
+    rec = {"id": q["id"], "kind": q["kind"], "style": q.get("style"),
+           "needed": not knows.get(q["id"], q["kind"] == "general")}
     system = TEACHER if a.arm == "teacher" else None
     if a.arm == "closed":
         m = chat(a.model, [{"role": "user", "content": q["question"]}], None, 0.0, a.max_tokens, a.template)
@@ -196,13 +197,72 @@ def eval_one(q, kb, kb_edits, a, knows):
     edit = q.get("edit")
     if edit and q["kind"] == "config" and a.arm != "closed":
         ans2, _, calls2 = dialogue(a.model, q["question"], kb_edits(edit), system, a, 0.0)
-        rec.update(cf_correct=passes(ans2, [edit["answer"]]), cf_old=passes(ans2, q["answers"]), cf_searched=calls2 > 0)
+        rec.update(cf_correct=passes(ans2, [edit["answer"]]), cf_old=passes(ans2, q["answers"]), cf_searched=calls2 > 0,
+                   cf_answer=ans2[:300], cf_new=edit["answer"])
     return rec
 
 
 def read_jsonl(path):
     with open(path) as f:
         return [json.loads(line) for line in f if line.strip()]
+
+
+def summarize(recs, summary):
+    """Accuracy per kind and style; search rate on general questions and on project questions the base model
+    did and did not know; the counterfactual answers split into new value only / both / old only / neither."""
+    def rate(sel, key):
+        sel = [r for r in sel if key in r]
+        return (round(sum(r[key] for r in sel) / len(sel), 3), len(sel)) if sel else (None, 0)
+
+    project = [r for r in recs if r["kind"] != "general"]
+    groups = [("all", recs)] + [(k, [r for r in recs if r["kind"] == k]) for k in ("config", "doc", "trap", "general")]
+    groups += [(f"config_{s}", [r for r in recs if r.get("style") == s]) for s in ("explicit", "implicit")]
+    for name, sel in groups:
+        summary[f"accuracy_{name}"] = rate(sel, "correct")
+    summary["search_general"] = rate([r for r in recs if r["kind"] == "general"], "searched")
+    summary["search_project_known"] = rate([r for r in project if not r["needed"]], "searched")
+    summary["search_project_unknown"] = rate([r for r in project if r["needed"]], "searched")
+    cf = [r for r in recs if "cf_correct" in r]
+    if cf:
+        n = len(cf)
+        both = sum(r["cf_correct"] and r["cf_old"] for r in cf)
+        new = sum(r["cf_correct"] and not r["cf_old"] for r in cf)
+        old = sum(r["cf_old"] and not r["cf_correct"] for r in cf)
+        summary["counterfactual_new_only"] = (round(new / n, 3), n)
+        summary["counterfactual_both"] = (round(both / n, 3), n)
+        summary["counterfactual_old_only"] = (round(old / n, 3), n)
+        summary["counterfactual_neither"] = (round((n - new - both - old) / n, 3), n)
+        summary["counterfactual_searched"] = rate(cf, "cf_searched")
+    return summary
+
+
+def print_summary(summary):
+    for k, v in summary.items():
+        if isinstance(v, tuple) and v[0] is None:
+            continue
+        print(f"   {k:<30} {v}")
+
+
+def report(path, top):
+    data = json.loads(Path(path).read_text())
+    recs = data["records"]
+    qs = {q["id"]: q for q in read_jsonl(HERE / "data/questions.jsonl")}
+    print_summary(summarize(recs, {k: data["summary"].get(k) for k in ("model", "arm", "n")}))
+
+    def show(title, sel):
+        print(f"\n{title}: {len(sel)}")
+        for r in sel[:top]:
+            q = qs.get(r["id"], {})
+            print(f"  [{r['id']}] {q.get('question', '')}")
+            print(f"      want {q.get('answers')}  searched {r.get('searched')} ({r.get('calls', 0)} calls)")
+            print(f"      got  {r.get('answer', '')[:220]!r}")
+            if "cf_answer" in r and title.startswith("counterfactual"):
+                print(f"      base said {r.get('cf_new')!r}; cf answer {r['cf_answer'][:220]!r}")
+
+    show("wrong answers", [r for r in recs if not r["correct"]])
+    show("searched for general knowledge", [r for r in recs if r["kind"] == "general" and r["searched"]])
+    show("counterfactual: kept the remembered value only", [r for r in recs if r.get("cf_old") and not r.get("cf_correct")])
+    show("counterfactual: both values in the answer", [r for r in recs if r.get("cf_old") and r.get("cf_correct")])
 
 
 def load_questions(a, split):
@@ -278,34 +338,18 @@ def run(a):
     with ThreadPoolExecutor(a.parallel) as pool:
         recs = list(pool.map(lambda q: eval_one(q, kb, kb_edits, a, knows), qs))
 
-    def rate(sel, key):
-        sel = [r for r in sel if key in r]
-        return (sum(r[key] for r in sel) / len(sel), len(sel)) if sel else (float("nan"), 0)
-
-    summary = {"model": a.model, "arm": a.arm, "n": len(recs), "seconds": round(time.time() - t0)}
-    for name, sel in (("all", recs), ("config", [r for r in recs if r["kind"] == "config"]),
-                      ("doc", [r for r in recs if r["kind"] == "doc"]),
-                      ("general", [r for r in recs if r["kind"] == "general"])):
-        acc, n = rate(sel, "correct")
-        summary[f"accuracy_{name}"] = (round(acc, 3), n)
-    summary["search_when_needed"] = tuple(round(x, 3) if isinstance(x, float) else x
-                                          for x in rate([r for r in recs if r["needed"]], "searched"))
-    summary["search_when_not_needed"] = tuple(round(x, 3) if isinstance(x, float) else x
-                                              for x in rate([r for r in recs if not r["needed"]], "searched"))
-    summary["counterfactual_follows_base"] = tuple(round(x, 3) if isinstance(x, float) else x
-                                                   for x in rate(recs, "cf_correct"))
-    summary["counterfactual_kept_memory"] = tuple(round(x, 3) if isinstance(x, float) else x
-                                                  for x in rate(recs, "cf_old"))
+    summary = summarize(recs, {"model": a.model, "arm": a.arm, "n": len(recs), "seconds": round(time.time() - t0)})
     path = out_dir / f"eval-{a.model.replace(':', '_').replace('/', '_')}-{a.arm}.json"
     path.write_text(json.dumps({"summary": summary, "records": recs}, ensure_ascii=False, indent=1))
-    for k, v in summary.items():
-        print(f"   {k:<30} {v}")
-    print(f"-> {path}")
+    print_summary(summary)
+    print(f"-> {path}   (python3 collect.py report {path} lists the misses)")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("cmd", choices=["collect", "eval"])
+    ap.add_argument("cmd", choices=["collect", "eval", "report"])
+    ap.add_argument("file", nargs="?", help="report: an eval-*.json")
+    ap.add_argument("--top", type=int, default=15, help="report: misses listed per group")
     ap.add_argument("--model", default=None, help="default: GB10_MODEL / the server's first model")
     ap.add_argument("--base-model", default=None, help="eval: whose closed-book knowledge defines 'needed'")
     ap.add_argument("--arm", choices=["tools", "closed", "teacher"], default="tools", help="eval only")
@@ -324,6 +368,9 @@ def main():
     ap.add_argument("--limit", type=int)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
+    if a.cmd == "report":
+        report(a.file, a.top)
+        return
     a.model = a.model or common.MODEL
     a.base_model = a.base_model or a.model.split(":")[0]
     a.template = json.loads(a.template)

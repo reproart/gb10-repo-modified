@@ -1,0 +1,13 @@
+// traps: natural questions about this setup where general knowledge suggests a plausible wrong answer
+{"id": "trap:000", "lang": "ru", "question": "На каком порту слушает сервер Qwen4 у нас на Spark?", "answers": ["8888"], "split": "eval"}
+{"id": "trap:001", "lang": "en", "question": "Which --mem-fraction-static do we run Qwen4 FP8 with, with the MTP draft?", "answers": ["0.60"], "split": "train"}
+{"id": "trap:002", "lang": "en", "question": "What KV cache dtype do we serve Qwen4 with by default?", "answers": ["bf16", "bfloat16"], "split": "eval"}
+{"id": "trap:003", "lang": "ru", "question": "Под каким именем модели наш сервер отдаёт Qwen4 в API?", "answers": ["qwen4-35b"], "split": "train"}
+{"id": "trap:004", "lang": "en", "question": "At which revision do we download Qwen/Qwen4-35B-A3B-FP8?", "answers": ["4d35041f"], "split": "eval"}
+{"id": "trap:005", "lang": "ru", "question": "Сколько токенов на шаг оптимизатора по умолчанию набирает наш скрипт SFT?", "answers": ["16384", "16K"], "split": "train"}
+{"id": "trap:006", "lang": "en", "question": "Which learning-rate decay shape does our SFT script use by default?", "answers": ["sqrt"], "split": "eval"}
+{"id": "trap:007", "lang": "ru", "question": "На каком порту работает наша линия llama.cpp?", "answers": ["8889"], "split": "train"}
+{"id": "trap:008", "lang": "en", "question": "What GDN state dtype (SSM_DTYPE) does our Qwen4 lane use by default?", "answers": ["bfloat16"], "split": "eval"}
+{"id": "trap:009", "lang": "ru", "question": "Сколько шагов черновика MTP (MTP_STEPS) у нас по умолчанию для Qwen4?", "answers": ["/MTP_STEPS\\D{0,20}\\b2\\b|\\b2\\s*шаг|\\b2\\s*/\\s*1\\s*/\\s*3|\\bдва\\b/"], "split": "train"}
+{"id": "trap:010", "lang": "en", "question": "How much memory does our Qwen4 FP8 checkpoint take, roughly (GiB)?", "answers": ["56"], "split": "eval"}
+{"id": "trap:011", "lang": "ru", "question": "Какую версию transformers мы используем для обучения Qwen4?", "answers": ["5.26.0"], "split": "train"}
