@@ -5,7 +5,7 @@
 # Spark recipe as knobs (config.sh):
 #
 #   ./pull.sh                          once: the container, pinned by image.lock
-#   ./serve.sh                         FP8, MTP (NEXTN 3/1/4)
+#   ./serve.sh                         FP8, MTP (NEXTN 2/1/3)
 #   WEIGHTS=nvfp4 ./serve.sh           RadixArk's NVFP4 (PLE in GPU memory)
 #   STRATEGY=dflash2 ./serve.sh        RadixArk's DFlash2 draft
 #   DRAFT_VOCAB=0 ./serve.sh           the MTP draft without the short vocabulary (default: ru)
