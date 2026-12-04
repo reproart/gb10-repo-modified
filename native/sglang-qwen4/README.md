@@ -35,12 +35,18 @@ image `a574b8c4d271` (SGLang 0.5.24.dev1+gcd1dc28; it chose an FP4 KV cache,
 
 | | code | Russian prose | English prose |
 |---|---|---|---|
-| MTP, `DRAFT_VOCAB=0` | 52.7 tok/s (accept 3.1) | 37.1 (1.7) | 40.7 (2.2) |
-| MTP, `DRAFT_VOCAB=ru` (default) | **65.4** (2.8) | **46.7** (2.0) | **48.7** (2.0) |
+| MTP, no list | 52.7 tok/s (accept 3.1) | 37.1 (1.7) | 40.7 (2.2) |
+| MTP, `DRAFT_VOCAB=ru` (Flash-Next's 65K) | 65.4 (2.8) | 46.7 (2.0) | 48.7 (2.0) |
+| MTP, own 49,152 list | 65.3 (2.9) | 47.2 (1.9) | 50.6 (1.9) |
+| MTP, own 32,768 list (`auto` once it is here) | **65.0** (2.9) | **47.0** (2.0) | **51.4** (2.0) |
 
-The list pays for itself because the MTP draft shares the model's 248,320-row
+A list pays for itself because the MTP draft shares the model's 248,320-row
 BF16 head: 1.0 GB read per draft step, 3 steps a round, against 0.27 GB for
-65,536 rows. Next to the other lanes: GigaChat 4 (MTP + 32K list) 64.1 / 46.7 /
+65,536 rows. Below that the size hardly matters: 65K, 49K and 32K are level
+on code and Russian (run-to-run spread 63-68 / 44-48 tok/s), Qwen4's own
+lists +4-6% on English. The head is no longer what a round waits for: ~45 ms
+a round on code (65 tok/s at 2.9 tokens), of which reading the verify pass's
+weights takes ~20. Next to the other lanes: GigaChat 4 (MTP + 32K list) 64.1 / 46.7 /
 43.3, Flash-Next on vLLM 0.34 79.8 / 49.3 (Russian). Not measured yet: NVFP4,
 DFlash2, HumanEval, other `MTP_STEPS`.
 
