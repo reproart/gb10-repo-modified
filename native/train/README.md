@@ -16,6 +16,29 @@ python3 qwen4_lora_probe.py compare --logprobs ~/.cache/gb10-train/probe-out/bas
 python3 ../bench/lora_check.py probe --runs 0
 ```
 
+## Locating a logprob mismatch
+
+The first `compare` (2026-12-04): median |difference| 0.007, but 6.7% of the
+tokens off by more than 0.5, also likely ones (-0.49 against -3.40), and less
+in the first 15 positions than later. The KV cache format cannot be it: these
+are prefill logprobs, computed from the fresh K/V of one pass (FP4 and BF16
+KV gave identical numbers). Dumps from other setups, compared pairwise:
+
+```bash
+# the server as it is, then with one setting changed each time (EXTRA_ARGS goes last, so it wins)
+python3 qwen4_lora_probe.py compare --logprobs $OUT/base-logprobs.json --save $OUT/sglang.json --name sglang
+EXTRA_ARGS="--mamba-ssm-dtype float32" ../sglang-qwen4/serve.sh          # the model config's GDN state dtype
+python3 qwen4_lora_probe.py compare --logprobs $OUT/base-logprobs.json --save $OUT/sglang-ssm32.json --name sglang-ssm32
+EXTRA_ARGS="--linear-attn-prefill-backend triton" ../sglang-qwen4/serve.sh   # GDN prefill kernel
+python3 qwen4_lora_probe.py compare --logprobs $OUT/base-logprobs.json --save $OUT/sglang-triton.json --name sglang-triton
+# transformers with the experts in BF16 (server stopped): how much FP8 alone moves
+./probe.sh --dequantize --logprobs-only --tag bf16
+python3 qwen4_lora_probe.py compare --logprobs $OUT/base-logprobs.json --against $OUT/base-logprobs-bf16.json
+```
+
+(`OUT=~/.cache/gb10-train/probe-out`.) The setup whose dump moves toward the
+other side names the cause.
+
 ## How it runs
 
 In the serving image (`lmsysorg/sglang:qwen4`, pinned by

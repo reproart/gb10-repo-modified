@@ -234,10 +234,14 @@ def probe(a):
     ids = tokens_for(tok, a.logprob_tokens)
     model.eval()
     lp = logprobs_of(model, ids, a.device)
-    path = out / "base-logprobs.json"
-    path.write_text(json.dumps({"model": a.model, "ids": ids, "logprobs": lp}))
+    path = out / f"base-logprobs{'-' + a.tag if a.tag else ''}.json"
+    text = [tok.decode([i]) for i in ids]
+    path.write_text(json.dumps({"model": a.model, "source": f"transformers{' ' + a.tag if a.tag else ''}",
+                                "ids": ids, "logprobs": lp, "text": text}))
     vals = [v for v in lp if v is not None]
     print(f"   {len(ids)} tokens, mean logprob {statistics.mean(vals):.3f} -> {path}")
+    if a.logprobs_only:
+        return
 
     # 4. steps
     print(f"\n== 4. steps (batch 1, AdamW lr {a.lr}, gradient checkpointing)")
@@ -296,12 +300,47 @@ def probe(a):
     print(f"\n== 5. adapter -> {path} (serve: LORA=\"probe={path}\" ../sglang-qwen4/serve.sh)")
 
 
+def report(ids, text, lp_a, lp_b, name_a, name_b, top):
+    """Where two per-token logprob lists over the same ids part: by likelihood, by position, the largest."""
+    rows = [(i, x, y) for i, (x, y) in enumerate(zip(lp_a, lp_b)) if x is not None and y is not None]
+    d = [abs(x - y) for _, x, y in rows]
+    print(f"{len(rows)} tokens: {name_a} mean logprob {statistics.mean(x for _, x, _ in rows):.3f}, "
+          f"{name_b} {statistics.mean(y for _, _, y in rows):.3f}; |difference| mean {statistics.mean(d):.4f}, "
+          f"median {statistics.median(d):.4f}, max {max(d):.3f}")
+    bands = [("likely (logprob > -1)", lambda t: t > -1), ("middling (-1 .. -5)", lambda t: -5 < t <= -1),
+             ("unlikely (< -5)", lambda t: t <= -5)]
+    for name, f in bands:
+        sel = [abs(x - y) for _, x, y in rows if f(x)]
+        if sel:
+            print(f"   {name:<24} {len(sel):>4} tokens  |diff| mean {statistics.mean(sel):.4f}  "
+                  f"median {statistics.median(sel):.4f}  max {max(sel):.3f}")
+    for lo, hi in ((1, 16), (16, 64), (64, 128), (128, 10**9)):
+        sel = [abs(x - y) for i, x, y in rows if lo <= i < hi]
+        if sel:
+            name = f"positions {lo}-{hi - 1}" if hi < 10**9 else f"positions {lo}+"
+            print(f"   {name:<24} {len(sel):>4} tokens  |diff| mean {statistics.mean(sel):.4f}  "
+                  f"median {statistics.median(sel):.4f}  max {max(sel):.3f}")
+    big = sum(x > 0.5 for x in d)
+    print(f"   {big} tokens differ by more than 0.5 ({100 * big / len(d):.1f}%); the largest:")
+    for i, x, y in sorted(rows, key=lambda r: -abs(r[1] - r[2]))[:top]:
+        print(f"      pos {i:>4}  {text[i]!r:<16} {name_a} {x:8.3f}  {name_b} {y:8.3f}  "
+              f"after {''.join(text[max(0, i - 6):i])!r}")
+
+
 def compare(a):
-    """Score base-logprobs.json's ids on the SGLang server (native /generate) and show where they part."""
+    """Score a logprob dump's ids on the SGLang server (native /generate), or two dumps against each other."""
+    ref = json.loads(Path(a.logprobs).read_text())
+    name_a = ref.get("source", "transformers")
+    if a.against:
+        other = json.loads(Path(a.against).read_text())
+        if other["ids"] != ref["ids"]:
+            sys.exit(f"{a.against}: other token ids than {a.logprobs}")
+        text = ref.get("text") or other.get("text") or [str(i) for i in ref["ids"]]
+        report(ref["ids"], text, ref["logprobs"], other["logprobs"], name_a, other.get("source", "other"), a.top)
+        return
     import urllib.request
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
     import common
-    ref = json.loads(Path(a.logprobs).read_text())
     body = {"input_ids": ref["ids"], "return_logprob": True, "logprob_start_len": 0,
             "return_text_in_logprobs": True, "sampling_params": {"max_new_tokens": 1, "temperature": 0}}
     req = urllib.request.Request(common.SERVER_ROOT + "/generate", json.dumps(body).encode(), common.HEADERS)
@@ -310,31 +349,14 @@ def compare(a):
     entries = meta["input_token_logprobs"]
     srv = [e[0] for e in entries]
     text = [(e[2] if len(e) > 2 and e[2] is not None else str(e[1])) for e in entries]
-    rows = [(i, t, s) for i, (t, s) in enumerate(zip(ref["logprobs"], srv)) if t is not None and s is not None]
-    d = [abs(t - s) for _, t, s in rows]
-    print(f"{len(rows)} tokens: transformers mean logprob {statistics.mean(t for _, t, _ in rows):.3f}, "
-          f"SGLang {statistics.mean(s for _, _, s in rows):.3f}; |difference| mean {statistics.mean(d):.4f}, "
-          f"median {statistics.median(d):.4f}, max {max(d):.3f}")
-    # where the difference lives: by how likely the token was, and by position
-    bands = [("likely (logprob > -1)", lambda t: t > -1), ("middling (-1 .. -5)", lambda t: -5 < t <= -1),
-             ("unlikely (< -5)", lambda t: t <= -5)]
-    for name, f in bands:
-        sel = [abs(t - s) for _, t, s in rows if f(t)]
-        if sel:
-            print(f"   {name:<24} {len(sel):>4} tokens  |diff| mean {statistics.mean(sel):.4f}  "
-                  f"median {statistics.median(sel):.4f}  max {max(sel):.3f}")
-    for name, lo, hi in (("positions 1-15", 1, 16), ("positions 16+", 16, 10**9)):
-        sel = [abs(t - s) for i, t, s in rows if lo <= i < hi]
-        if sel:
-            print(f"   {name:<24} {len(sel):>4} tokens  |diff| mean {statistics.mean(sel):.4f}  max {max(sel):.3f}")
-    big = sum(x > 0.5 for x in d)
-    print(f"   {big} tokens differ by more than 0.5 ({100 * big / len(d):.1f}%); the largest:")
-    for i, t, s in sorted(rows, key=lambda r: -abs(r[1] - r[2]))[:a.top]:
-        print(f"      pos {i:>4}  {text[i]!r:<16} transformers {t:8.3f}  SGLang {s:8.3f}  "
-              f"after {''.join(text[max(0, i - 6):i])!r}")
-    print("Read: a small median with a few large differences on unlikely tokens is quantization noise"
-          " (an FP4 KV cache moves the tail most: compare with the server at KV_DTYPE=bf16); large differences"
-          " on likely tokens, or bunched at some positions, are a mismatch to find before training.")
+    report(ref["ids"], text, ref["logprobs"], srv, name_a, a.name, a.top)
+    if a.save:
+        Path(a.save).write_text(json.dumps({"model": ref.get("model"), "source": a.name, "ids": ref["ids"],
+                                            "logprobs": srv, "text": text}))
+        print(f"   server logprobs -> {a.save}")
+    print("Read: differences on likely tokens, or growing with the position, are a mismatch (state carried"
+          " along the text: the GDN state dtype, a kernel); a flat, small median is quantization noise."
+          " Locate it with dumps from other setups (--save, --against).")
 
 
 def main():
@@ -351,10 +373,15 @@ def main():
     p.add_argument("--logprob-tokens", type=int, default=300)
     p.add_argument("--dequantize", action="store_true", help="experts as BF16 (no FP8 kernel needed, ~64 GiB more)")
     p.add_argument("--experts", help="transformers experts implementation (eager, grouped_mm, batched_mm, ...)")
+    p.add_argument("--logprobs-only", action="store_true", help="stop after the base logprobs (no adapter steps)")
+    p.add_argument("--tag", default="", help="name the logprob dump base-logprobs-TAG.json (e.g. bf16 with --dequantize)")
     p.add_argument("--device", default="cuda", help=argparse.SUPPRESS)  # cpu: a code-path check on a tiny model
     c = sub.add_parser("compare", help="score base-logprobs.json on the running SGLang server")
     c.add_argument("--logprobs", default="probe-out/base-logprobs.json")
     c.add_argument("--top", type=int, default=12, help="the largest differences to list")
+    c.add_argument("--against", help="another dump to compare with instead of the server")
+    c.add_argument("--save", help="write the server's logprobs as a dump (for --against later)")
+    c.add_argument("--name", default="SGLang", help="the server's label in the output and in --save")
     argv = sys.argv[1:]
     if not argv or argv[0] not in ("probe", "compare", "-h", "--help"):
         argv = ["probe", *argv]
