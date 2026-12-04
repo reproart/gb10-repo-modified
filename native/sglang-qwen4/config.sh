@@ -131,11 +131,15 @@ LORA_BACKEND="${LORA_BACKEND:-csgmv}"
 # boot instead of serving the stock model under its name.
 LORA_STRICT="${LORA_STRICT:-1}"
 
-# --kv-cache-dtype for the 10 QSA layers; empty = the image's choice, which was
-# fp4_e4m3_block16 (FP4 KV) in the first runs. The KV is small here (2 KV heads,
-# 10 layers: ~10 KB a token in BF16), so fp8_e4m3 or bf16 cost little memory;
-# whether FP4 costs quality on long contexts is not measured.
-KV_DTYPE="${KV_DTYPE:-}"
+# --kv-cache-dtype for the 10 QSA layers. bf16 (default): the KV is small here
+# (2 KV heads x 256 x K and V x 10 layers = ~20 KB a token in BF16, ~5 GB for
+# 256K tokens), so a 4-bit cache saves little and risks quality on long
+# contexts. "auto" is the image's own choice: SGLang's qwen4 branch turns auto
+# into fp4_e4m3_block16 on Blackwell unless the draft names its own KV dtype
+# (arg_groups/model_overrides/qwen4_exp.py), so MTP ran FP4 KV and DFlash2
+# (--speculative-draft-kv-cache-dtype bf16) BF16. fp8_e4m3 halves it again
+# (not run here).
+KV_DTYPE="${KV_DTYPE:-bf16}"
 
 # --mem-fraction-static; empty = the cookbook's value for WEIGHTS and STRATEGY.
 MEM_FRACTION="${MEM_FRACTION:-}"
