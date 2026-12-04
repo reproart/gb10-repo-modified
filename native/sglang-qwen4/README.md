@@ -40,7 +40,8 @@ image `a574b8c4d271` (SGLang 0.5.24.dev1+gcd1dc28; it chose an FP4 KV cache,
 | MTP, own 49,152 list | 65.3 (2.9) | 47.2 (1.9) | 50.6 (1.9) |
 | MTP, own 32,768 list (`auto`) | **65.0** (2.9) | **47.0** (2.0) | **51.4** (2.0) |
 | DFlash2 (RadixArk, block 8, mem 0.65) | **91.4** (5.1) | 32.1 (1.6) | 39.9 (2.0) |
-| DFlash2, thinking on | 89.0 (3.2-6.6) | 38.4 (1.6) | 44.0 (2.3) |
+| MTP + own 32K list, thinking on | 64.8 (2.8) | **47.9** (1.9) | **50.2** (2.2) |
+| DFlash2, thinking on | **89.0** (3.2-6.6) | 38.4 (1.6) | 44.0 (2.3) |
 
 A list pays for itself because the MTP draft shares the model's 248,320-row
 BF16 head: 1.0 GB read per draft step, 3 steps a round, against 0.27 GB for
@@ -61,8 +62,9 @@ for code, MTP (default) for prose and mixed use. With DFlash2 the image kept a
 BF16 KV cache (`kv_cache_dtype=auto`). With thinking on, DFlash2 keeps its code
 speed on the median (89, but 72-106 across prompts: the reasoning parts accept
 3, the code parts 6) and gains on prose (reasoning text drafts better than the
-answer). Not measured yet: MTP with thinking on, NVFP4, HumanEval, other
-`MTP_STEPS`.
+answer). MTP is the same with thinking on as off. So, thinking on or off:
+DFlash2 +37-40% on code, MTP +25-46% on Russian and +14-29% on English. Not
+measured yet: NVFP4, HumanEval, other `MTP_STEPS`.
 
 One server at a time: `serve.sh` refuses next to the SGLang service or any
 other model container, and they refuse next to it.
