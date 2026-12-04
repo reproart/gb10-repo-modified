@@ -1,4 +1,4 @@
-# Training on the Spark: the Qwen4 LoRA probe
+# Training on the Spark: Qwen4 LoRA (probe and SFT)
 
 Before any real training (the "hooks" adapters, niche extenders, a Russian
 DFlash2 draft), one question: does a LoRA train on Qwen4-35B-A3B on one DGX
@@ -15,6 +15,51 @@ python3 qwen4_lora_probe.py compare     # scores ~/.cache/gb10-train/probe-out/b
 (cd ../sglang-qwen4 && LORA="probe=$HOME/.cache/gb10-train/probe-out/adapter" ./serve.sh)
 python3 ../bench/lora_check.py probe --runs 0
 ```
+
+## Training: `sft.py`
+
+```bash
+./run.sh sft.py --data /path/base.jsonl --eval /path/eval.jsonl --name trunk
+./run.sh sft.py --fork ~/.cache/gb10-train/runs/trunk/fork --grow-rank 16 \
+    --data /path/base.jsonl:0.4 /path/niche.jsonl:0.6 --tokens 2e6 --name niche
+(cd ../sglang-qwen4 && LORA="trunk=$HOME/.cache/gb10-train/runs/trunk/adapter niche=$HOME/.cache/gb10-train/runs/niche/adapter" ./serve.sh)
+```
+
+- **Data**: JSON lines, `{"messages": [...], "tools": [...], "chat_template_kwargs": {...}}`
+  (OpenAI-style roles; an assistant message may carry `reasoning_content` and
+  `tool_calls`) or `{"text": "..."}`. Messages go through Qwen4's own chat
+  template, and the loss covers what the assistant writes: its reasoning,
+  answer, tool calls and closing `<|im_end|>`, in every assistant turn (the
+  template's generation blocks, `return_assistant_tokens_mask`); system, user
+  and tool turns and the prefilled `<think>` are context only. Longer than
+  `--seq-len` (4096): cut, and counted in the log.
+- **Mixing**: `--data FILE:WEIGHT ...` gives each source WEIGHT's share of the
+  training tokens (sampled with replacement past one pass); without weights,
+  one shuffled pass over all of it. `--tokens` sets the length.
+- **Batches**: one example a forward (no packing: no attention leaks between
+  examples), gradients accumulated to `--batch-tokens` (16K) input tokens a
+  step, the loss weighted per loss token.
+- **Schedule**: WSD, warmup 3%, decay over the last 20% (`--decay-shape sqrt`
+  by default). Where the decay starts, the run saves `fork/` (adapter,
+  optimizer, step, learning rate): the middle the niche extenders branch from.
+- **`--fork DIR`**: a decay-only run from that point on this run's `--data`
+  (the base mixed with a niche), from the fork's learning rate to zero.
+  **`--grow-rank N`** first adds N ranks exactly (A' = [A; A_new],
+  B' = [B, 0], alpha scaled with r): the fork's function is unchanged, the
+  niche gets room of its own, the optimizer starts fresh.
+- **`--resume DIR`**: continue a run from its `last/` (saved every
+  `--save-every` steps).
+- **Out** (`~/.cache/gb10-train/runs/NAME`): `adapter/` (PEFT, targets by name,
+  ready for `LORA=`; `serve.sh` fuses the GDN projections), `fork/`, `last/`,
+  `log.jsonl`, `run.json` (arguments, data counts, eval losses).
+- `--dry-run` tokenizes and prints the plan (examples, tokens, loss tokens,
+  cuts, steps, hours at ~390 tok/s) without loading the model.
+
+`run.sh` mounts the checkpoint, this repository (read-only) and
+`~/.cache/gb10-train`; put data in the repository or the cache, or name its
+directory in `MOUNTS`. Checked here on CPU on a tiny random Qwen4 (trunk with
+eval and fork, a fork with `--grow-rank`: its first eval equals the trunk's at
+the fork exactly, a plain fork, a resume; the adapters fuse for SGLang).
 
 ## Measured (2026-12-04, FP8 checkpoint, LoRA r=16 on 130 modules)
 
