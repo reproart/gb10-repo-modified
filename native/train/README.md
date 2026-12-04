@@ -42,6 +42,21 @@ moves decode to triton by itself; prefill logprobs do not use decode.) The setup
 dump moves toward the other side names the cause; any two dumps compare with
 `compare --logprobs A.json --against B.json`.
 
+Runs so far (FP8 checkpoint, 299 tokens; transformers against SGLang):
+
+| SGLang setup | mean | median | middling tokens, median | > 0.5 |
+|---|---|---|---|---|
+| default (FlashInfer GDN, bf16 state) | 0.138 | 0.007 | 0.216 | 6.7% |
+| `SSM_DTYPE=float32` | identical to the default, to the last digit | | | |
+| `GDN_PREFILL=triton` | 0.130 | 0.011 | 0.224 | 7.7% |
+
+So neither the GDN state dtype (prefill keeps the state inside the kernel;
+the cached dtype matters from the next chunk or decode on) nor the GDN prefill
+kernel is it; the difference is not growing along the text either (positions
+128+: median 0.001). Next: how far transformers moves from itself with BF16
+experts (FP8 activation quantization alone), and the two SGLang dumps against
+each other.
+
 ## How it runs
 
 In the serving image (`lmsysorg/sglang:qwen4`, pinned by
