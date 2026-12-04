@@ -297,24 +297,44 @@ def probe(a):
 
 
 def compare(a):
-    """Score base-logprobs.json's ids on the SGLang server (native /generate)."""
+    """Score base-logprobs.json's ids on the SGLang server (native /generate) and show where they part."""
     import urllib.request
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
     import common
     ref = json.loads(Path(a.logprobs).read_text())
     body = {"input_ids": ref["ids"], "return_logprob": True, "logprob_start_len": 0,
-            "sampling_params": {"max_new_tokens": 1, "temperature": 0}}
+            "return_text_in_logprobs": True, "sampling_params": {"max_new_tokens": 1, "temperature": 0}}
     req = urllib.request.Request(common.SERVER_ROOT + "/generate", json.dumps(body).encode(), common.HEADERS)
     with urllib.request.urlopen(req, timeout=600) as r:
         meta = json.loads(r.read())["meta_info"]
-    srv = [e[0] for e in meta["input_token_logprobs"]]
-    pairs = [(t, s) for t, s in zip(ref["logprobs"], srv) if t is not None and s is not None]
-    d = [abs(t - s) for t, s in pairs]
-    print(f"{len(pairs)} tokens: transformers mean logprob {statistics.mean(t for t, _ in pairs):.3f}, "
-          f"SGLang {statistics.mean(s for _, s in pairs):.3f}; |difference| mean {statistics.mean(d):.4f}, "
+    entries = meta["input_token_logprobs"]
+    srv = [e[0] for e in entries]
+    text = [(e[2] if len(e) > 2 and e[2] is not None else str(e[1])) for e in entries]
+    rows = [(i, t, s) for i, (t, s) in enumerate(zip(ref["logprobs"], srv)) if t is not None and s is not None]
+    d = [abs(t - s) for _, t, s in rows]
+    print(f"{len(rows)} tokens: transformers mean logprob {statistics.mean(t for _, t, _ in rows):.3f}, "
+          f"SGLang {statistics.mean(s for _, _, s in rows):.3f}; |difference| mean {statistics.mean(d):.4f}, "
           f"median {statistics.median(d):.4f}, max {max(d):.3f}")
-    print("Small (mean ~0.01-0.05: FP8 / FP4-KV / kernel numerics) means training sees the model the server"
-          " serves; large means a mismatch to find before training anything.")
+    # where the difference lives: by how likely the token was, and by position
+    bands = [("likely (logprob > -1)", lambda t: t > -1), ("middling (-1 .. -5)", lambda t: -5 < t <= -1),
+             ("unlikely (< -5)", lambda t: t <= -5)]
+    for name, f in bands:
+        sel = [abs(t - s) for _, t, s in rows if f(t)]
+        if sel:
+            print(f"   {name:<24} {len(sel):>4} tokens  |diff| mean {statistics.mean(sel):.4f}  "
+                  f"median {statistics.median(sel):.4f}  max {max(sel):.3f}")
+    for name, lo, hi in (("positions 1-15", 1, 16), ("positions 16+", 16, 10**9)):
+        sel = [abs(t - s) for i, t, s in rows if lo <= i < hi]
+        if sel:
+            print(f"   {name:<24} {len(sel):>4} tokens  |diff| mean {statistics.mean(sel):.4f}  max {max(sel):.3f}")
+    big = sum(x > 0.5 for x in d)
+    print(f"   {big} tokens differ by more than 0.5 ({100 * big / len(d):.1f}%); the largest:")
+    for i, t, s in sorted(rows, key=lambda r: -abs(r[1] - r[2]))[:a.top]:
+        print(f"      pos {i:>4}  {text[i]!r:<16} transformers {t:8.3f}  SGLang {s:8.3f}  "
+              f"after {''.join(text[max(0, i - 6):i])!r}")
+    print("Read: a small median with a few large differences on unlikely tokens is quantization noise"
+          " (an FP4 KV cache moves the tail most: compare with the server at KV_DTYPE=bf16); large differences"
+          " on likely tokens, or bunched at some positions, are a mismatch to find before training.")
 
 
 def main():
@@ -334,6 +354,7 @@ def main():
     p.add_argument("--device", default="cuda", help=argparse.SUPPRESS)  # cpu: a code-path check on a tiny model
     c = sub.add_parser("compare", help="score base-logprobs.json on the running SGLang server")
     c.add_argument("--logprobs", default="probe-out/base-logprobs.json")
+    c.add_argument("--top", type=int, default=12, help="the largest differences to list")
     argv = sys.argv[1:]
     if not argv or argv[0] not in ("probe", "compare", "-h", "--help"):
         argv = ["probe", *argv]
