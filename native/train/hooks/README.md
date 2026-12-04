@@ -43,6 +43,30 @@ trap questions, the search rate split into general questions and project
 questions (known / not known), the counterfactuals split into new only / both
 / old only / neither, and `report`, which lists the misses.
 
+## Second eval (2026-12-04; 70 questions, with traps and implicit phrasing)
+
+Tool offered, no prompt: accuracy 93% (config 92%, implicit 92%, explicit 92%,
+doc 83%, **traps 100%**, general 100%); searched for **none** of the general
+questions and for **every** project question, known or not. Of the 5 misses,
+4 were empty answers after 3-4 searches: the harness stopped at its call
+budget on a tool call (fixed: past the budget the tool stays offered with
+`tool_choice: none`, and the budget is 4).
+
+The counterfactuals were a flawed test: the edit changed the config line only,
+while its comment and the docs kept the old value, so the base contradicted
+itself, and the model said so ("the file says 0.75, but the comment above
+says 0.80: looks like a copy-paste error"; "the code and the docs disagree").
+It took the config line and flagged the conflict: careful handling of
+conflicting sources, not memory against the base (it knows ~10% of these
+facts closed-book). Edits are now marked `clean` when the old value appears in
+no other passage (21 of 187, 5 held out), and the eval reports them apart.
+
+What it means for the pilot: on this niche the stock Qwen4 with a BM25 tool
+already does what the hooks adapter was meant to teach (when to search, not
+searching general knowledge, trusting the base, noticing contradictions).
+Left for an adapter: fewer searches per question (2-3 now), shorter answers,
+the doc questions' retrieval; or a niche where the model's memory misleads.
+
 ## Pieces
 
 - **`kb.py`**: the knowledge base. The repository's markdown (split at

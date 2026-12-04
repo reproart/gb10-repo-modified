@@ -72,11 +72,13 @@ def post(body, timeout=600):
         return json.loads(r.read())
 
 
-def chat(model, messages, tools, temperature, max_tokens, template_kwargs):
+def chat(model, messages, tools, temperature, max_tokens, template_kwargs, tool_choice=None):
     body = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
             "chat_template_kwargs": template_kwargs}
     if tools:
         body["tools"] = tools
+        if tool_choice:
+            body["tool_choice"] = tool_choice
     try:
         return post(body)["choices"][0]["message"]
     except urllib.error.HTTPError as e:
@@ -108,12 +110,14 @@ def dialogue(model, question, kb, system, a, temperature):
     example = [{"role": "user", "content": question}]
     calls = 0
     for _ in range(a.max_calls + 1):
-        m = chat(model, msgs, [TOOL], temperature, a.max_tokens, a.template)
-        tool_calls = m.get("tool_calls") or []
+        # past the call budget: the tool stays offered but may not be called, so the model answers from what it has
+        last = calls >= a.max_calls
+        m = chat(model, msgs, [TOOL], temperature, a.max_tokens, a.template, "none" if last else None)
+        tool_calls = [] if last else (m.get("tool_calls") or [])
         turn = {"role": "assistant", "content": m.get("content") or ""}
         if m.get("reasoning_content"):
             turn["reasoning_content"] = m["reasoning_content"]
-        if not tool_calls or calls >= a.max_calls:
+        if not tool_calls:
             example.append(turn)
             return turn["content"], example, calls
         sent, kept = [], []
@@ -198,7 +202,7 @@ def eval_one(q, kb, kb_edits, a, knows):
     if edit and q["kind"] == "config" and a.arm != "closed":
         ans2, _, calls2 = dialogue(a.model, q["question"], kb_edits(edit), system, a, 0.0)
         rec.update(cf_correct=passes(ans2, [edit["answer"]]), cf_old=passes(ans2, q["answers"]), cf_searched=calls2 > 0,
-                   cf_answer=ans2[:300], cf_new=edit["answer"])
+                   cf_answer=ans2[:300], cf_new=edit["answer"], cf_clean=bool(edit.get("clean")))
     return rec
 
 
@@ -222,17 +226,22 @@ def summarize(recs, summary):
     summary["search_general"] = rate([r for r in recs if r["kind"] == "general"], "searched")
     summary["search_project_known"] = rate([r for r in project if not r["needed"]], "searched")
     summary["search_project_unknown"] = rate([r for r in project if r["needed"]], "searched")
-    cf = [r for r in recs if "cf_correct" in r]
-    if cf:
-        n = len(cf)
-        both = sum(r["cf_correct"] and r["cf_old"] for r in cf)
-        new = sum(r["cf_correct"] and not r["cf_old"] for r in cf)
-        old = sum(r["cf_old"] and not r["cf_correct"] for r in cf)
-        summary["counterfactual_new_only"] = (round(new / n, 3), n)
-        summary["counterfactual_both"] = (round(both / n, 3), n)
-        summary["counterfactual_old_only"] = (round(old / n, 3), n)
-        summary["counterfactual_neither"] = (round((n - new - both - old) / n, 3), n)
-        summary["counterfactual_searched"] = rate(cf, "cf_searched")
+    searched = [r["calls"] for r in recs if r.get("searched")]
+    if searched:
+        summary["calls_per_search"] = (round(sum(searched) / len(searched), 2), len(searched))
+    # clean: the changed value appears nowhere else in the base, so the base is consistent; the rest change one
+    # line that other passages contradict (the model's handling of conflicting sources, not of its memory)
+    for tag, cf in (("", [r for r in recs if "cf_correct" in r]),
+                    ("_clean", [r for r in recs if r.get("cf_clean")])):
+        if cf:
+            n = len(cf)
+            both = sum(r["cf_correct"] and r["cf_old"] for r in cf)
+            new = sum(r["cf_correct"] and not r["cf_old"] for r in cf)
+            old = sum(r["cf_old"] and not r["cf_correct"] for r in cf)
+            summary[f"counterfactual{tag}_new_only"] = (round(new / n, 3), n)
+            summary[f"counterfactual{tag}_both"] = (round(both / n, 3), n)
+            summary[f"counterfactual{tag}_old_only"] = (round(old / n, 3), n)
+            summary[f"counterfactual{tag}_neither"] = (round((n - new - both - old) / n, 3), n)
     return summary
 
 
@@ -359,7 +368,7 @@ def main():
     ap.add_argument("--knows", help="eval: a collect-log.jsonl to take 'knows' from instead of probing")
     ap.add_argument("--probe", type=int, default=3, help="closed-book answers per question")
     ap.add_argument("--tries", type=int, default=3, help="dialogues per question until one passes")
-    ap.add_argument("--max-calls", type=int, default=3, help="kb_search calls per dialogue")
+    ap.add_argument("--max-calls", type=int, default=4, help="kb_search calls per dialogue (then an answer is asked for)")
     ap.add_argument("-k", type=int, default=3, help="passages per search")
     ap.add_argument("--cf-share", type=float, default=0.3)
     ap.add_argument("--max-tokens", type=int, default=1536)
