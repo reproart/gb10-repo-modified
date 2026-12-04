@@ -134,6 +134,19 @@ def main():
     rng = random.Random(a.seed)
     qs = (config_questions(rng) + load_jsonl(HERE / "curated.jsonl", "doc") + load_jsonl(HERE / "traps.jsonl", "trap")
           + load_jsonl(HERE / "general.jsonl", "general"))
+    # An edit is "clean" when its old value appears in no other passage of the base (as a whole word): changing
+    # the config line then leaves the base consistent. Values repeated in comments, docs or other lanes (0.80,
+    # 16, a shared path) make a base that contradicts itself: a different test.
+    from kb import KB, words
+    kb = KB()
+    texts = [c["text"] for c in kb.chunks]
+    for q in qs:
+        e = q.get("edit")
+        if e:
+            val = q["answers"][0]
+            pat = re.compile(r"(?<![\w.\-/])" + re.escape(val) + r"(?![\w\-/]|\.\d)")
+            e["clean"] = sum(1 for t in texts if pat.search(t)) == 1
+    del words
     ids = Counter(q["id"] for q in qs)
     dup = [i for i, n in ids.items() if n > 1]
     if dup:
@@ -148,7 +161,8 @@ def main():
     print(f"{len(qs)} questions -> {a.out}")
     for kind in ("config", "doc", "trap", "general"):
         print(f"   {kind:<8} train {c[(kind, 'train')]:>4}  eval {c[(kind, 'eval')]:>4}"
-              + (f"  (with an edit: {sum(1 for q in qs if q['kind'] == kind and q.get('edit'))})"
+              + (f"  (with an edit: {sum(1 for q in qs if q['kind'] == kind and q.get('edit'))}, clean "
+                 f"{sum(1 for q in qs if q['kind'] == kind and (q.get('edit') or {}).get('clean'))})"
                  if kind == "config" else ""))
     if a.show:
         for kind in ("config", "doc", "trap", "general"):
