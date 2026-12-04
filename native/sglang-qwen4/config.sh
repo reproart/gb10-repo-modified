@@ -77,7 +77,8 @@ DFLASH_BLOCK="${DFLASH_BLOCK:-8}"
 #        + 16,384 Russian ones; on Flash-Next it lifted Russian prose)
 #   en   ../models/vocab/qwen3.8-flash-next-draft-vocab-65536.pt (English / code)
 #   <file>  a .json from ../bench/draft_vocab.py, an .npy or a .pt list
-#   auto ru with STRATEGY=mtp, off otherwise (default)
+#   auto with STRATEGY=mtp: draft-vocab-32768.json here (Qwen4's own list, see
+#        below) when it exists, else ru; off with other strategies (default)
 #   0    off
 # The target verifies against the full vocabulary, so answers do not change.
 # Why it pays here: the MTP draft shares the 248,320-row BF16 head (1.0 GB read
@@ -85,7 +86,13 @@ DFLASH_BLOCK="${DFLASH_BLOCK:-8}"
 # (2026-12-04, FP8, MTP 3/1/4, one stream, thinking off): ru 65.4 / 46.7 /
 # 48.7 tok/s code / Russian / English against 52.7 / 37.1 / 40.7 without a list
 # (+24% / +26% / +20%).
+# Qwen4's own list, from this model's answers with the server up (~10 min;
+# --counts keeps the tally, so other sizes need no second run):
+#   python3 ../bench/draft_vocab.py --tokenizer $MODEL_DIR/tokenizer-compat/tokenizer.json \
+#     --out draft-vocab-{n}.json --n 24576 32768 49152 65536 --rounds 6 \
+#     --counts draft-vocab-counts.json --compare ../vllm-flash-ar/src/draft_vocab_ru_65536.npy
 DRAFT_VOCAB="${DRAFT_VOCAB:-auto}"
+DRAFT_VOCAB_OWN="${DRAFT_VOCAB_OWN:-$Q4_ROOT/draft-vocab-32768.json}"
 
 # LoRA adapters on the target, chosen per request (SGLang's multi-LoRA): a
 # request for "<SERVED_MODEL_NAME>:<name>" gets that adapter, the plain name the

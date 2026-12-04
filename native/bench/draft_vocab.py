@@ -26,6 +26,13 @@ can propose at all). --rounds answers each counted prompt several times
 (different answers at --temperature 0.7) to gather more text from the same set. Output: JSON {"ids": [sorted], "n", "coverage", ...}; with
 several --n, one file each (the name gets the size when --out has no '{n}').
 
+--counts FILE keeps the token counts: written after a run, read instead of
+asking the server when it exists, so other sizes are built in seconds (with
+GB10_MODEL set, no server is needed).
+--compare FILE ... prints the held-out coverage of existing lists (.json from
+here, .npy, .pt) next to the new ones, e.g. a list made for another model with
+the same tokenizer.
+
 Endpoint and key: GB10_BASE_URL / GB10_API_KEY / GB10_MODEL (bench/common.py).
 """
 
@@ -168,6 +175,8 @@ def main():
     ap.add_argument("--holdout-every", type=int, default=8)
     ap.add_argument("--rounds", type=int, default=3,
                     help="answers per prompt (different at temperature > 0; held-out prompts once)")
+    ap.add_argument("--counts", help="token counts file: read if it exists (no server needed), else written")
+    ap.add_argument("--compare", nargs="*", default=[], help="existing lists (.json / .npy / .pt) to score too")
     a = ap.parse_args()
 
     msgs = [] if a.no_builtin else [[{"role": "user", "content": p}] for p in builtin_prompts()]
@@ -179,6 +188,14 @@ def main():
     jobs = [(i, m, (i + r) % 2 == 1) for r in range(a.rounds) for i, m in enumerate(msgs)
             if r == 0 or i not in held_out]
     specials, vocab_size = special_ids(a.tokenizer)
+    if a.counts and Path(a.counts).exists():
+        c = json.loads(Path(a.counts).read_text())
+        counts = collections.Counter({int(k): v for k, v in c["counts"].items()})
+        held = collections.Counter({int(k): v for k, v in c["held"].items()})
+        print(f"counts from {a.counts} ({c.get('model')}, {c.get('answers')} answers): "
+              f"{sum(counts.values())} tokens counted ({len(counts)} distinct), {sum(held.values())} held out")
+        write_lists(a, specials, vocab_size, counts, held, c.get("prompts"), c.get("answers"), c.get("model"))
+        return
     print(f"server {common.BASE_URL}, model {common.MODEL}; {len(msgs)} prompts x {a.rounds} rounds = "
           f"{len(jobs)} answers ({len(held_out)} prompts held out, once), thinking off/on alternately, "
           f"{a.max_tokens} tokens at temperature {a.temperature}; "
@@ -205,16 +222,45 @@ def main():
                   for tid in toks)
     print(f"{sum(counts.values())} tokens counted ({len(counts)} distinct), {sum(held.values())} held out, "
           f"{time.time() - t0:.0f} s")
+    if a.counts:
+        Path(a.counts).write_text(json.dumps({
+            "model": common.MODEL, "prompts": len(msgs), "answers": len(jobs),
+            "counts": {str(k): v for k, v in counts.items()}, "held": {str(k): v for k, v in held.items()}}))
+        print(f"counts -> {a.counts}")
+    write_lists(a, specials, vocab_size, counts, held, len(msgs), len(jobs), common.MODEL)
 
+
+def load_list(path):
+    """Ids of an existing list: bench/draft_vocab.py JSON, a NumPy array or a torch-saved list / tensor."""
+    if path.endswith(".json"):
+        return [int(i) for i in json.loads(Path(path).read_text())["ids"]]
+    if path.endswith(".npy"):
+        import numpy as np
+        return [int(i) for i in np.load(path).reshape(-1)]
+    if path.endswith(".pt"):
+        import torch
+        x = torch.load(path, weights_only=True)
+        return [int(i) for i in (x.tolist() if hasattr(x, "tolist") else x)]
+    raise ValueError(f"{path}: not a .json, .npy or .pt list")
+
+
+def write_lists(a, specials, vocab_size, counts, held, prompts, answers, model):
+    for path in a.compare:
+        try:
+            ids = load_list(path)
+        except (ImportError, ValueError, OSError) as e:
+            print(f"  compare {path}: {e}")
+            continue
+        print(f"  compare n={len(ids)}: holdout coverage {100 * coverage(ids, held):.2f}% <- {path}")
     for n in a.n:
         ids = build(n, specials, counts, vocab_size)
         out = a.out.replace("{n}", str(n)) if "{n}" in a.out else (
             a.out if len(a.n) == 1 else a.out.replace(".json", f"-{n}.json"))
         cov = coverage(ids, held)
         Path(out).write_text(json.dumps({
-            "ids": ids, "n": n, "vocab_size": vocab_size, "model": common.MODEL,
+            "ids": ids, "n": n, "vocab_size": vocab_size, "model": model,
             "coverage_holdout": round(cov, 5), "tokens_counted": sum(counts.values()),
-            "distinct_seen": len(counts), "prompts": len(msgs), "answers": len(jobs),
+            "distinct_seen": len(counts), "prompts": prompts, "answers": answers,
             "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }))
         print(f"  n={n}: holdout coverage {100 * cov:.2f}% -> {out}")
