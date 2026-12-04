@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# Serve Qwen/Qwen4-35B-A3B (35B MoE, ~3B active, GDN + QSA hybrid, n-gram
+# embeddings, text / images / video) on one DGX Spark with SGLang in LMSYS's
+# qwen4 container, in the foreground (Ctrl-C stops it). The cookbook's DGX
+# Spark recipe as knobs (config.sh):
+#
+#   ./pull.sh                          once: the container, pinned by image.lock
+#   ./serve.sh                         FP8, MTP (NEXTN 3/1/4)
+#   WEIGHTS=nvfp4 ./serve.sh           RadixArk's NVFP4 (PLE in GPU memory)
+#   STRATEGY=dflash2 ./serve.sh        RadixArk's DFlash2 draft
+#   DRAFT_VOCAB=ru ./serve.sh          the MTP draft on Flash-Next's Russian list
+#
+# Then, as for the other servers here (same port, bench/ unchanged):
+#   python3 ../bench/perf.py --only decode decode-ru decode-en
+set -euo pipefail
+
+. "$(dirname "${BASH_SOURCE[0]}")/config.sh"
+
+need_docker
+ref="$(image_ref)"
+if ! docker image inspect "$ref" >/dev/null 2>&1; then
+  echo "container $ref not here: run $Q4_ROOT/pull.sh first" >&2
+  exit 1
+fi
+[ -n "$IMAGE_DIGEST" ] || echo "warning: no image.lock, running whatever $IMAGE:$IMAGE_TAG is locally (./pull.sh pins it)" >&2
+[ -f "$MODEL_DIR/config.json" ] || {
+  echo "no checkpoint at $MODEL_DIR (config.json missing); download: see WEIGHTS in $Q4_ROOT/config.sh" >&2
+  exit 1; }
+
+case "$STRATEGY" in
+  mtp|off) ;;
+  dflash2)
+    [ "$WEIGHTS" != bf16 ] || { echo "STRATEGY=dflash2: the cookbook's DGX Spark recipe has it for fp8 / nvfp4 only" >&2; exit 2; }
+    [ -f "$DRAFT_DIR/config.json" ] || {
+      echo "no DFlash2 draft at $DRAFT_DIR: download it, see STRATEGY in $Q4_ROOT/config.sh" >&2; exit 1; } ;;
+  *) echo "STRATEGY must be mtp, dflash2 or off, not '$STRATEGY'" >&2; exit 2 ;;
+esac
+
+# The cookbook's memory fraction for this weights / strategy pair.
+if [ -z "$MEM_FRACTION" ]; then
+  case "$WEIGHTS" in
+    fp8) MEM_FRACTION=$([ "$STRATEGY" = dflash2 ] && echo 0.65 || echo 0.60) ;;
+    nvfp4) MEM_FRACTION=0.65 ;;
+    bf16) MEM_FRACTION=0.70 ;;
+  esac
+fi
+
+# Draft vocabulary: a name, or a file (.json from bench/draft_vocab.py, .npy, .pt).
+vocab_file=""
+case "$DRAFT_VOCAB" in
+  ''|0) ;;
+  ru) vocab_file="$Q4_ROOT/../vllm-flash-ar/src/draft_vocab_ru_65536.npy" ;;
+  en) vocab_file="$Q4_ROOT/../models/vocab/qwen3.8-flash-next-draft-vocab-65536.pt" ;;
+  *) vocab_file="$DRAFT_VOCAB" ;;
+esac
+if [ -n "$vocab_file" ]; then
+  [ "$STRATEGY" = mtp ] || { echo "DRAFT_VOCAB is for STRATEGY=mtp (SGLang's token map is an EAGLE / NEXTN feature)" >&2; exit 2; }
+  [ -f "$vocab_file" ] || { echo "DRAFT_VOCAB: no $vocab_file" >&2; exit 1; }
+  vocab_file="$(cd "$(dirname "$vocab_file")" && pwd)/$(basename "$vocab_file")"
+  case "$vocab_file" in
+    *.json|*.npy|*.pt) ;;
+    *) echo "DRAFT_VOCAB: $vocab_file is not a .json, .npy or .pt list" >&2; exit 1 ;;
+  esac
+fi
+
+# One server at a time.
+if pgrep -f "sglang.launch_server" >/dev/null 2>&1; then
+  echo "an SGLang server is running: stop it first (sudo systemctl stop gb10-sglang, or Ctrl-C it)" >&2
+  exit 1
+fi
+for c in gb10-vllm-ernie gb10-vllm-ling gb10-vllm-inkling gb10-sglang-inkling gb10-vllm-b12x gb10-sglang-gigachat4 qwen38-flash tfv41-r0 gb10-vllm-dsv41 glm53-flash-tf qwen38-flash-v034; do
+  docker ps --format '{{.Names}}' | grep -qx "$c" && { echo "container $c (another model server) runs: stop it first" >&2; exit 1; }
+done
+if docker ps --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
+  echo "container $CONTAINER_NAME already runs (docker stop $CONTAINER_NAME)" >&2
+  exit 1
+fi
+if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/v1/models" 2>/dev/null)" != 000 ]; then
+  echo "something already serves :$PORT" >&2
+  exit 1
+fi
+mem_line=$("$Q4_ROOT/../scripts/mem-prep.sh" "$([ "$MEM_PREP" = 1 ] && echo prep || echo status)" 2>&1 || true)
+if [ -z "$MIN_FREE_GIB" ]; then
+  MIN_FREE_GIB=$(awk -v u="$MEM_FRACTION" '/^MemTotal:/ { printf "%d", u * $2 / 1048576 + 4 }' /proc/meminfo)
+fi
+avail_gib=$(awk '/^MemAvailable:/ { printf "%d", $2 / 1048576 }' /proc/meminfo)
+if [ "$avail_gib" -lt "$MIN_FREE_GIB" ]; then
+  echo "only $avail_gib GiB available (MIN_FREE_GIB=$MIN_FREE_GIB): something else holds memory" >&2
+  ps -eo pid,rss,args --sort=-rss | awk 'NR > 1 && NR <= 6 {
+    printf "  pid %-8s %6.1f GiB  %s\n", $1, $2 / 1048576, substr($0, index($0, $3), 90) }' >&2
+  exit 1
+fi
+
+mkdir -p "$CACHE_DIR"/{cache,triton}
+
+envs=(MAX_JOBS=4 HF_HUB_OFFLINE=1)
+# shellcheck disable=SC2206  # EXTRA_ENV is a NAME=value list, split on purpose
+extra_env=($EXTRA_ENV)
+for e in "${extra_env[@]}"; do
+  for i in "${!envs[@]}"; do
+    [ "${envs[$i]%%=*}" = "${e%%=*}" ] && unset 'envs[i]'
+  done
+  envs+=("$e")
+done
+
+docker_args=(
+  --rm --init --name "$CONTAINER_NAME"
+  --gpus all --ipc host --network host --shm-size 16g
+  --ulimit memlock=-1 --ulimit stack=67108864
+  --stop-timeout 30
+  -v "$MODEL_DIR:$MODEL_DIR$([ "$MODEL_RO" = 1 ] && echo :ro)"
+  -v "$CACHE_DIR/cache:/root/.cache"
+  -v "$CACHE_DIR/triton:/root/.triton"
+)
+[ "$STRATEGY" = dflash2 ] && docker_args+=(-v "$DRAFT_DIR:$DRAFT_DIR:ro")
+# BF16 maps the PLE table from NVMe: the checkpoint's own directory, so it is writable.
+[ "$WEIGHTS" = bf16 ] && [ "$MODEL_RO" = 1 ] && echo "note: WEIGHTS=bf16 maps the PLE table from the model directory; MODEL_RO=0 if the loader writes its cache there" >&2
+if [ -n "$vocab_file" ]; then
+  docker_args+=(-v "$(dirname "$vocab_file"):$(dirname "$vocab_file"):ro" -e "GB10_DRAFT_VOCAB=$vocab_file" --entrypoint bash)
+else
+  docker_args+=(--entrypoint sglang)
+fi
+[ -t 0 ] && [ -t 1 ] && docker_args+=(-it)
+for e in "${envs[@]}"; do docker_args+=(-e "$e"); done
+
+# The cookbook's DGX Spark cell, with --served-model-name, --enable-metrics and
+# this directory's knobs.
+args=(
+  serve
+  --model-path "$MODEL_DIR"
+  --served-model-name "$SERVED_MODEL_NAME"
+  --trust-remote-code
+  --tp 1
+  --mem-fraction-static "$MEM_FRACTION"
+  --qsa-indexer-dtype fp8_e4m3
+  --linear-attn-prefill-backend flashinfer
+  --linear-attn-decode-backend flashinfer
+  --mamba-ssm-dtype bfloat16
+  --enable-metrics
+  --host "$HOST" --port "$PORT"
+)
+case "$WEIGHTS" in
+  nvfp4) args+=(--no-ple-offload-embedding) ;;
+  bf16) args+=(--ple-offload-backend file) ;;
+esac
+case "$STRATEGY" in
+  mtp) [ -n "$vocab_file" ] && args+=(--speculative-token-map /tmp/gb10-draft-vocab.pt)
+       args+=(--speculative-algorithm NEXTN --speculative-num-steps "$MTP_STEPS"
+              --speculative-eagle-topk 1 --speculative-num-draft-tokens "$MTP_DRAFT_TOKENS") ;;
+  dflash2) args+=(--speculative-algorithm DFLASH --speculative-draft-model-path "$DRAFT_DIR"
+                  --speculative-dflash-block-size "$DFLASH_BLOCK" --speculative-draft-kv-cache-dtype bf16
+                  --speculative-use-block-verification) ;;
+esac
+[ "$MULTIMODAL" = 1 ] && args+=(--enable-multimodal)
+[ -n "$REASONING_PARSER" ] && args+=(--reasoning-parser "$REASONING_PARSER")
+[ -n "$TOOL_CALL_PARSER" ] && args+=(--tool-call-parser "$TOOL_CALL_PARSER")
+[ -n "$MAX_RUNNING" ] && args+=(--max-running-requests "$MAX_RUNNING")
+[ -n "$CONTEXT_LENGTH" ] && args+=(--context-length "$CONTEXT_LENGTH")
+[ -n "$PREFILL_DECODE_INTERVAL" ] && [ "$PREFILL_DECODE_INTERVAL" != 0 ] && args+=(--prefill-decode-interval "$PREFILL_DECODE_INTERVAL")
+[ -n "$CHUNKED_PREFILL" ] && args+=(--chunked-prefill-size "$CHUNKED_PREFILL")
+[ -n "$API_KEY" ] && args+=(--api-key "$API_KEY")
+# shellcheck disable=SC2206  # EXTRA_ARGS is a flag list, split on purpose
+[ -n "$EXTRA_ARGS" ] && args+=($EXTRA_ARGS)
+
+case "$STRATEGY" in
+  mtp) spec="MTP (NEXTN $MTP_STEPS/1/$MTP_DRAFT_TOKENS${vocab_file:+, draft vocab $(basename "$vocab_file")})" ;;
+  dflash2) spec="DFlash2 (block $DFLASH_BLOCK)" ;;
+  *) spec="no draft" ;;
+esac
+echo "image   $ref"
+echo "model   $MODEL_DIR ($WEIGHTS; revision $(head -1 "$MODEL_DIR/.cache/huggingface/download/config.json.metadata" 2>/dev/null || echo unknown))"
+echo "serve   $spec, mem $MEM_FRACTION, ctx ${CONTEXT_LENGTH:-model default}, running ${MAX_RUNNING:-SGLang default}," \
+  "images/video $([ "$MULTIMODAL" = 1 ] && echo on || echo off)"
+echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
+[ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
+echo
+if [ -n "$vocab_file" ]; then
+  # SGLang reads the token map with torch.load (spec_utils.load_token_map): a list.
+  exec docker run "${docker_args[@]}" "$ref" -c \
+    'python3 -c "
+import json, sys, numpy, torch
+p = sys.argv[1]
+ids = (json.load(open(p))[\"ids\"] if p.endswith(\".json\") else numpy.load(p).tolist() if p.endswith(\".npy\")
+       else torch.load(p, weights_only=True))
+ids = sorted({int(i) for i in ids})
+torch.save(ids, sys.argv[2])
+print(\"draft vocab:\", len(ids), \"ids from\", p)
+" "$GB10_DRAFT_VOCAB" /tmp/gb10-draft-vocab.pt || exit 1; exec sglang "$@"' bash "${args[@]}"
+fi
+exec docker run "${docker_args[@]}" "$ref" "${args[@]}"

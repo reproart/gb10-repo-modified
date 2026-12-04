@@ -1,0 +1,105 @@
+# shellcheck shell=bash disable=SC2034  # read by the scripts in this directory
+# Shared settings for Qwen/Qwen4-35B-A3B on SGLang in LMSYS's qwen4 container.
+# Qwen4 (model_type qwen4_moe) is not in an SGLang release or in main on
+# 2026-12-03; the cookbook names lmsysorg/sglang:qwen4 (multi-arch), so this
+# directory runs it, pinned by digest, with the cookbook's DGX Spark recipe as
+# knobs, as ../sglang-inkling/ and ../sglang-gigachat4/ run theirs.
+# Source it, don't run it. Every value is "${VAR:-default}":
+#   WEIGHTS=nvfp4 STRATEGY=dflash2 ./serve.sh
+
+Q4_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# The container. image.lock (committed) pins the build by its index digest:
+# Docker Hub showed a574b8c4d271... (arm64 manifest ee7b5f2e97a6..., 16.3 GB
+# compressed), pushed 2026-12-04 02:08 UTC. IMAGE_DIGEST in the shell wins.
+IMAGE="${IMAGE:-lmsysorg/sglang}"
+IMAGE_TAG="${IMAGE_TAG:-qwen4}"
+if [ -z "${IMAGE_DIGEST:-}" ] && [ -f "$Q4_ROOT/image.lock" ]; then
+  IMAGE_DIGEST="$(tr -d '[:space:]' < "$Q4_ROOT/image.lock")"
+fi
+IMAGE_DIGEST="${IMAGE_DIGEST:-}"
+EXPECT_PREFIX="${EXPECT_PREFIX-a574b8c4d271}"
+image_ref() {
+  if [ -n "$IMAGE_DIGEST" ]; then echo "$IMAGE@$IMAGE_DIGEST"; else echo "$IMAGE:$IMAGE_TAG"; fi
+}
+CONTAINER_NAME="${CONTAINER_NAME:-gb10-sglang-qwen4}"
+MEM_PREP="${MEM_PREP:-1}"
+
+# The weights, the cookbook's three for DGX Spark (sizes with the n-gram PLE table):
+#   fp8    Qwen/Qwen4-35B-A3B-FP8 (~56 GiB, PLE ~19 GiB, kept in unified memory),
+#          --mem-fraction-static 0.60 (0.65 with DFlash2)
+#   nvfp4  RadixArk/Qwen4-35B-A3B-NVFP4 (~44 GiB; PLE in GPU memory,
+#          --no-ple-offload-embedding), 0.65
+#   bf16   Qwen/Qwen4-35B-A3B (~106 GiB, PLE ~38 GiB mapped from NVMe,
+#          --ple-offload-backend file), 0.70
+# Download the one you serve, e.g. (revision as written against):
+#   ../scripts/mem-prep.sh idle && hf download Qwen/Qwen4-35B-A3B-FP8 \
+#     --revision 4d35041fcd017a5608bd83bb65388757919d029c \
+#     --local-dir /models/Qwen/Qwen4-35B-A3B-FP8
+# Apache-2.0. Mounted at the same path, read-only.
+WEIGHTS="${WEIGHTS:-fp8}"
+case "$WEIGHTS" in
+  fp8) MODEL_DIR="${MODEL_DIR:-/models/Qwen/Qwen4-35B-A3B-FP8}" ;;
+  nvfp4) MODEL_DIR="${MODEL_DIR:-/models/RadixArk/Qwen4-35B-A3B-NVFP4}" ;;
+  bf16) MODEL_DIR="${MODEL_DIR:-/models/Qwen/Qwen4-35B-A3B}" ;;
+  *) echo "WEIGHTS must be fp8, nvfp4 or bf16, not '$WEIGHTS'" >&2; exit 2 ;;
+esac
+MODEL_RO="${MODEL_RO:-1}"
+
+CACHE_DIR="${CACHE_DIR:-$HOME/.cache/gb10-sglang-qwen4}"
+
+HOST="${HOST:-0.0.0.0}"
+PORT="${PORT:-8888}"
+API_KEY="${API_KEY:-}"
+SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-qwen4-35b}"
+
+# Speculative decoding, the cookbook's strategies:
+#   mtp      the in-checkpoint MTP head, NEXTN 3 steps / top-1 / 4 verified
+#   dflash2  RadixArk/Qwen4-35B-A3B-Dflash2 (block 8, BF16 draft KV, block
+#            verification); fp8 / nvfp4 only. Once:
+#              hf download RadixArk/Qwen4-35B-A3B-Dflash2 --local-dir /models/RadixArk/Qwen4-35B-A3B-Dflash2
+#   off      plain decode
+STRATEGY="${STRATEGY:-mtp}"
+MTP_STEPS="${MTP_STEPS:-3}"
+MTP_DRAFT_TOKENS="${MTP_DRAFT_TOKENS:-4}"
+DRAFT_DIR="${DRAFT_DIR:-/models/RadixArk/Qwen4-35B-A3B-Dflash2}"
+DFLASH_BLOCK="${DFLASH_BLOCK:-8}"
+
+# Draft vocabulary (MTP only): --speculative-token-map. Qwen4's tokenizer is
+# Qwen3.8-Flash-Next's (byte for byte: the same 248,044 ids, merges and added
+# tokens), so that model's lists apply as they are:
+#   ru   ../vllm-flash-ar/src/draft_vocab_ru_65536.npy (49,152 English / code ids
+#        + 16,384 Russian ones; on Flash-Next it lifted Russian prose)
+#   en   ../models/vocab/qwen3.8-flash-next-draft-vocab-65536.pt (English / code)
+#   <file>  a .json from ../bench/draft_vocab.py, an .npy or a .pt list
+#   0    off (default until measured here)
+# The target verifies against the full vocabulary, so answers do not change.
+DRAFT_VOCAB="${DRAFT_VOCAB:-0}"
+
+# --mem-fraction-static; empty = the cookbook's value for WEIGHTS and STRATEGY.
+MEM_FRACTION="${MEM_FRACTION:-}"
+MAX_RUNNING="${MAX_RUNNING:-}"
+# The context; empty = the model's 1M (the KV pool sets what fits).
+CONTEXT_LENGTH="${CONTEXT_LENGTH:-}"
+PREFILL_DECODE_INTERVAL="${PREFILL_DECODE_INTERVAL-1}"
+CHUNKED_PREFILL="${CHUNKED_PREFILL:-}"
+# Image and video input (the vision tower); 0 = text only.
+MULTIMODAL="${MULTIMODAL:-1}"
+REASONING_PARSER="${REASONING_PARSER-qwen4}"
+TOOL_CALL_PARSER="${TOOL_CALL_PARSER-qwen4}"
+
+MIN_FREE_GIB="${MIN_FREE_GIB:-}"
+EXTRA_ARGS="${EXTRA_ARGS:-}"
+EXTRA_ENV="${EXTRA_ENV:-}"
+
+need_docker() {
+  if ! command -v docker >/dev/null; then
+    echo "docker not found (DGX OS ships it; sudo apt install docker.io otherwise)" >&2
+    exit 1
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    echo "docker is installed but not usable by $(id -un): sudo usermod -aG docker $(id -un)," \
+      "then log in again (or run with sudo)" >&2
+    exit 1
+  fi
+}

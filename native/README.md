@@ -330,7 +330,7 @@ on it. It is a one-off before a start: `vm.compaction_proactiveness=0`
 (background compaction while serving) stays.
 
 The downloads, image pulls and copies (`tensorfold-dsv41/download.sh` and
-`build.sh`, `vllm-dsv41/pull.sh`, `vllm-b12x/pull.sh`, `sglang-inkling/pull.sh`, `sglang-gigachat4/pull.sh`, `vllm-inkling/pull.sh`, `vllm-ling/pull.sh`, `vllm-ernie/build.sh`,
+`build.sh`, `vllm-dsv41/pull.sh`, `vllm-b12x/pull.sh`, `sglang-inkling/pull.sh`, `sglang-gigachat4/pull.sh`, `sglang-qwen4/pull.sh`, `vllm-inkling/pull.sh`, `vllm-ling/pull.sh`, `vllm-ernie/build.sh`,
 `vllm-flash-ar/build.sh`, `download.sh` and `prepare.sh`,
 `tensorfold-glm53/setup.sh`, `./serve.sh install`, `llamacpp/build.sh`)
 refuse while anything runs on a GPU of a node they touch: their Spark
@@ -971,6 +971,16 @@ gated to GLM, opened to GigaChat 4 (same MLA geometry as DeepSeek), and
 (2026-12-03, MTP, one stream): 58.7 tok/s code, 43.3 Russian prose, 40.8
 English prose; DFlash2 is 2-3x slower here (a step costs ~175 ms), not
 diagnosed yet.
+
+## Qwen4 35B-A3B on SGLang's qwen4 container: `sglang-qwen4/`
+
+[`sglang-qwen4/`](sglang-qwen4/README.md) serves `Qwen/Qwen4-35B-A3B` (35B
+MoE, ~3B active, GDN + QSA hybrid, n-gram embeddings, images and video,
+Apache-2.0) in `lmsysorg/sglang:qwen4`, pinned in `image.lock`, with the
+SGLang cookbook's DGX Spark recipe as knobs: FP8 (default), RadixArk's NVFP4
+or BF16 weights (`WEIGHTS`), the MTP head or RadixArk's DFlash2 draft
+(`STRATEGY`). Its tokenizer is Flash-Next's, so `DRAFT_VOCAB=ru|en` reuses
+Flash-Next's draft lists. Not run here yet.
 
 ## Ling-3.2-air on vLLM: `vllm-ling/`
 
