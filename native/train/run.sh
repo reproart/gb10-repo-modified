@@ -26,7 +26,7 @@ MOUNTS="${MOUNTS:-}"
 [ $# -ge 1 ] || { sed -n "2,20p" "$0" >&2; exit 2; }
 script="$1"; shift
 [ -f "$TRAIN_ROOT/$script" ] || { echo "no $script in $TRAIN_ROOT" >&2; exit 2; }
-LOG_NAME="${LOG_NAME:-${script%.py}}"
+LOG_NAME="${LOG_NAME:-$(basename "${script%.py}")}"
 PIP_PKGS="${PIP_PKGS:-transformers==5.26.0 peft==0.22.0 kernels==0.19.1 flash-linear-attention==0.6.1 fla-core==0.6.1}"
 
 need_docker
