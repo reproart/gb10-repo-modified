@@ -39,6 +39,7 @@ image `a574b8c4d271` (SGLang 0.5.24.dev1+gcd1dc28; it chose an FP4 KV cache,
 | MTP, `DRAFT_VOCAB=ru` (Flash-Next's 65K) | 65.4 (2.8) | 46.7 (2.0) | 48.7 (2.0) |
 | MTP, own 49,152 list | 65.3 (2.9) | 47.2 (1.9) | 50.6 (1.9) |
 | MTP, own 32,768 list (`auto` once it is here) | **65.0** (2.9) | **47.0** (2.0) | **51.4** (2.0) |
+| DFlash2 (RadixArk, block 8, mem 0.65) | **91.4** (5.1) | 32.1 (1.6) | 39.9 (2.0) |
 
 A list pays for itself because the MTP draft shares the model's 248,320-row
 BF16 head: 1.0 GB read per draft step, 3 steps a round, against 0.27 GB for
@@ -47,8 +48,17 @@ on code and Russian (run-to-run spread 63-68 / 44-48 tok/s), Qwen4's own
 lists +4-6% on English. The head is no longer what a round waits for: ~45 ms
 a round on code (65 tok/s at 2.9 tokens), of which reading the verify pass's
 weights takes ~20. Next to the other lanes: GigaChat 4 (MTP + 32K list) 64.1 / 46.7 /
-43.3, Flash-Next on vLLM 0.34 79.8 / 49.3 (Russian). Not measured yet: NVFP4,
-DFlash2, HumanEval, other `MTP_STEPS`.
+43.3, Flash-Next on vLLM 0.34 79.8 / 49.3 (Russian).
+
+DFlash2 splits by text, as on Flash-Next and the 27B: on code it accepts ~5
+tokens a round and decodes 91 tok/s (+40% on MTP, the fastest code on this
+box's MoE lanes), on prose it accepts fewer than the MTP head (1.6 against 2.0
+on Russian) with a dearer round (~50 ms, 8 tokens verified), so Russian drops
+to 32 (-32%) and English to 40 (-22%). Answers are the same either way (the
+target verifies), so the strategy is a choice per workload: `STRATEGY=dflash2`
+for code, MTP (default) for prose and mixed use. With DFlash2 the image kept a
+BF16 KV cache (`kv_cache_dtype=auto`). Not measured yet: NVFP4, HumanEval,
+other `MTP_STEPS`, either draft with thinking on.
 
 One server at a time: `serve.sh` refuses next to the SGLang service or any
 other model container, and they refuse next to it.
@@ -183,11 +193,12 @@ the base it would be served on.
 
 ## Unknowns
 
-- NVFP4 and BF16 weights, DFlash2 and HumanEval on this box (FP8 + MTP runs).
+- NVFP4 and BF16 weights and HumanEval on this box (FP8 runs).
 - Which LoRA modules SGLang's qwen4 accepts, and LoRA with the drafts
   (`LORA=random`, above).
-- DFlash2 on Russian prose (Flash-Next's lost most of its gain there); MTP
-  accepts 2.0 tokens a step on Russian against 2.8 on code.
+- Whether a DFlash2 draft trained on Russian answers (SpecForge, from Qwen4's
+  own outputs) closes the prose gap: RadixArk's accepts 1.6 on Russian, 5.1
+  on code.
 - The image's FP4 KV cache on long contexts (`KV_DTYPE=fp8_e4m3` / `bf16` to compare).
 - `image.lock` pins a moving tag's build of 2026-12-04; to move on purpose:
   `rm image.lock && EXPECT_PREFIX= ./pull.sh`.
