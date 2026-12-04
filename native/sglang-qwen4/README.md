@@ -29,7 +29,7 @@ python3 ../bench/perf.py --only decode decode-ru decode-en
 
 ## Measured
 
-2026-12-04, FP8, MTP 3/1/4, `../bench/perf.py`, one stream, thinking off,
+2026-12-04, FP8, MTP 3/1/4 unless the row says 2/1/3, `../bench/perf.py`, one stream, thinking off,
 image `a574b8c4d271` (SGLang 0.5.24.dev1+gcd1dc28; it chose an FP4 KV cache,
 `fp4_e4m3_block16`, see `KV_DTYPE`):
 
@@ -42,6 +42,7 @@ image `a574b8c4d271` (SGLang 0.5.24.dev1+gcd1dc28; it chose an FP4 KV cache,
 | DFlash2 (RadixArk, block 8, mem 0.65) | **91.4** (5.1) | 32.1 (1.6) | 39.9 (2.0) |
 | MTP + own 32K list, thinking on | 64.8 (2.8) | **47.9** (1.9) | **50.2** (2.2) |
 | DFlash2, thinking on | **89.0** (3.2-6.6) | 38.4 (1.6) | 44.0 (2.3) |
+| MTP **2/1/3** + own 32K list, thinking on (default) | 64.8 (2.5) | **50.9** (1.9) | **51.8** (2.0) |
 
 A list pays for itself because the MTP draft shares the model's 248,320-row
 BF16 head: 1.0 GB read per draft step, 3 steps a round, against 0.27 GB for
@@ -64,7 +65,12 @@ speed on the median (89, but 72-106 across prompts: the reasoning parts accept
 3, the code parts 6) and gains on prose (reasoning text drafts better than the
 answer). MTP is the same with thinking on as off. So, thinking on or off:
 DFlash2 +37-40% on code, MTP +25-46% on Russian and +14-29% on English. Not
-measured yet: NVFP4, HumanEval, other `MTP_STEPS`.
+measured yet: NVFP4, HumanEval.
+
+MTP 2 steps / 3 verified against the cookbook's 3 / 4 (thinking on): the same
+on code (64.8, accepting 2.5 instead of 2.8 at a cheaper round), +6% on
+Russian, +3% on English, as the head accepts ~2 tokens a round on prose and
+the third draft step was mostly wasted. 2/1/3 is the default since.
 
 One server at a time: `serve.sh` refuses next to the SGLang service or any
 other model container, and they refuse next to it.
@@ -80,7 +86,7 @@ Every start passes the cookbook's common DGX Spark flags:
 
 | `STRATEGY` | draft | flags |
 |---|---|---|
-| `mtp` (default) | the checkpoint's MTP head | `--speculative-algorithm NEXTN`, 3 steps / top-1 / 4 verified (`MTP_STEPS`, `MTP_DRAFT_TOKENS`) |
+| `mtp` (default) | the checkpoint's MTP head | `--speculative-algorithm NEXTN`, 2 steps / top-1 / 3 verified (`MTP_STEPS`, `MTP_DRAFT_TOKENS`; the cookbook has 3/1/4) |
 | `dflash2` | `RadixArk/Qwen4-35B-A3B-Dflash2` (fp8 / nvfp4 only) | `--speculative-algorithm DFLASH`, `--speculative-dflash-block-size 8`, `--speculative-draft-kv-cache-dtype bf16`, `--speculative-use-block-verification` |
 | `off` | none | |
 
