@@ -101,13 +101,13 @@ DRAFT_VOCAB_OWN="${DRAFT_VOCAB_OWN:-$Q4_ROOT/draft-vocab-32768.json}"
 # request for "<SERVED_MODEL_NAME>:<name>" gets that adapter, the plain name the
 # stock model. Space- or comma-separated:
 #   NAME=DIR  a PEFT adapter (adapter_config.json + adapter_model.safetensors)
-#   random    a rank-16 random adapter for this checkpoint's attention, GDN and
-#             shared-expert modules (../scripts/random-lora.py, written once into
+#   random    a rank-16 random adapter for this checkpoint's attention and GDN
+#             modules (../scripts/random-lora.py, written once into
 #             CACHE_DIR by the container): answers should change a little
 #   zero      the same with B = 0: answers must stay byte-identical
 # then ../bench/lora_check.py. Train on transformers' names (>= 5.26.0 has
 # qwen4_moe): on Qwen's FP8 checkpoint only the routed experts and the PLE table
-# are FP8, the attention / GDN / shared-expert weights an adapter targets are the
+# are FP8, the attention / GDN weights an adapter targets are the
 # BF16 originals. Unknown here: which modules SGLang's qwen4 accepts (strict
 # loading says), and LoRA together with the MTP / DFlash2 draft (STRATEGY=off if
 # it refuses).
@@ -123,6 +123,9 @@ LORA_RANDOM_RANK="${LORA_RANDOM_RANK:-16}"
 # LORA_TARGETS, to load bigger ones later through /load_lora_adapter.
 LORA_MAX_RANK="${LORA_MAX_RANK:-}"
 LORA_TARGETS="${LORA_TARGETS:-}"
+# --max-loras-per-batch (SGLang: 8): adapters served in one batch, each with its
+# own buffer slot; matters for adapters on gate/up/down (routed-expert buffers).
+LORA_PER_BATCH="${LORA_PER_BATCH:-}"
 LORA_BACKEND="${LORA_BACKEND:-csgmv}"
 # --lora-strict-loading: an adapter whose names or shapes do not match fails the
 # boot instead of serving the stock model under its name.
