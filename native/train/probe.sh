@@ -10,7 +10,7 @@
 #   ./probe.sh --dequantize                      experts as BF16 (no FP8 kernel; ~64 GiB more)
 #   ./probe.sh --lengths 1024 --steps 8          any qwen4_lora_probe.py flag
 # then, with the server up (../sglang-qwen4/serve.sh, any STRATEGY):
-#   python3 qwen4_lora_probe.py compare --logprobs ~/.cache/gb10-train/probe-out/base-logprobs.json
+#   python3 qwen4_lora_probe.py compare
 #
 # Needs the whole box: refuses next to a model server. Output (log lines,
 # base-logprobs.json, adapter/) goes to TRAIN_CACHE/probe-out.
