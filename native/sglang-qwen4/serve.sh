@@ -8,7 +8,7 @@
 #   ./serve.sh                         FP8, MTP (NEXTN 3/1/4)
 #   WEIGHTS=nvfp4 ./serve.sh           RadixArk's NVFP4 (PLE in GPU memory)
 #   STRATEGY=dflash2 ./serve.sh        RadixArk's DFlash2 draft
-#   DRAFT_VOCAB=ru ./serve.sh          the MTP draft on Flash-Next's Russian list
+#   DRAFT_VOCAB=0 ./serve.sh           the MTP draft without the short vocabulary (default: ru)
 #
 # Then, as for the other servers here (same port, bench/ unchanged):
 #   python3 ../bench/perf.py --only decode decode-ru decode-en
@@ -47,6 +47,7 @@ fi
 
 # Draft vocabulary: a name, or a file (.json from bench/draft_vocab.py, .npy, .pt).
 vocab_file=""
+[ "$DRAFT_VOCAB" = auto ] && DRAFT_VOCAB=$([ "$STRATEGY" = mtp ] && echo ru || echo 0)
 case "$DRAFT_VOCAB" in
   ''|0) ;;
   ru) vocab_file="$Q4_ROOT/../vllm-flash-ar/src/draft_vocab_ru_65536.npy" ;;
@@ -192,6 +193,7 @@ fi
 [ "$MULTIMODAL" = 1 ] && args+=(--enable-multimodal)
 [ -n "$REASONING_PARSER" ] && args+=(--reasoning-parser "$REASONING_PARSER")
 [ -n "$TOOL_CALL_PARSER" ] && args+=(--tool-call-parser "$TOOL_CALL_PARSER")
+[ -n "$KV_DTYPE" ] && args+=(--kv-cache-dtype "$KV_DTYPE")
 [ -n "$MAX_RUNNING" ] && args+=(--max-running-requests "$MAX_RUNNING")
 [ -n "$CONTEXT_LENGTH" ] && args+=(--context-length "$CONTEXT_LENGTH")
 [ -n "$PREFILL_DECODE_INTERVAL" ] && [ "$PREFILL_DECODE_INTERVAL" != 0 ] && args+=(--prefill-decode-interval "$PREFILL_DECODE_INTERVAL")
