@@ -12,8 +12,9 @@
 # then, with the server up (../sglang-qwen4/serve.sh, any STRATEGY):
 #   python3 qwen4_lora_probe.py compare
 #
-# Needs the whole box: refuses next to a model server. Output (log lines,
-# base-logprobs.json, adapter/) goes to TRAIN_CACHE/probe-out.
+# Needs the whole box: refuses next to a model server. Output (probe-<time>.log,
+# probe.log -> the latest, base-logprobs*.json, adapter/) goes to
+# TRAIN_CACHE/probe-out.
 set -euo pipefail
 
 TRAIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -68,7 +69,22 @@ args=(
   --entrypoint bash
 )
 [ -t 0 ] && [ -t 1 ] && args+=(-it)
+# One log per run (probe-<time>.log), probe.log points at the latest.
+log="$PROBE_OUT/probe-$(date +%Y%m%dT%H%M%S).log"
 echo "image   $ref"
 echo "model   $MODEL_DIR ($WEIGHTS)"
-echo "out     $PROBE_OUT (log: $PROBE_OUT/probe.log)"
-docker run "${args[@]}" "$ref" -c "$setup" bash "$@" 2>&1 | tee "$PROBE_OUT/probe.log"
+echo "out     $PROBE_OUT (log: $log)"
+set +e
+docker run "${args[@]}" "$ref" -c "$setup" bash "$@" 2>&1 | tee "$log"
+rc=${PIPESTATUS[0]}
+set -e
+ln -sfn "$(basename "$log")" "$PROBE_OUT/probe.log"
+if [ "$rc" -ne 0 ]; then
+  msg="the probe stopped with exit code $rc"
+  if [ "$rc" -eq 137 ]; then
+    msg="$msg: killed (SIGKILL), most likely out of memory$(grep -qs -- --dequantize <<<"$*" && echo ': --dequantize needs ~90 GiB')"
+    msg="$msg; the kernel log says: $(dmesg 2>/dev/null | grep -i -m1 -E 'out of memory|oom-kill|killed process' | tail -c 200 || echo '(no access: sudo dmesg | grep -i oom)')"
+  fi
+  echo "$msg" | tee -a "$log" >&2
+  exit "$rc"
+fi

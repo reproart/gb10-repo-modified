@@ -50,12 +50,20 @@ Runs so far (FP8 checkpoint, 299 tokens; transformers against SGLang):
 | `SSM_DTYPE=float32` | identical to the default, to the last digit | | | |
 | `GDN_PREFILL=triton` | 0.130 | 0.011 | 0.224 | 7.7% |
 
-So neither the GDN state dtype (prefill keeps the state inside the kernel;
-the cached dtype matters from the next chunk or decode on) nor the GDN prefill
-kernel is it; the difference is not growing along the text either (positions
-128+: median 0.001). Next: how far transformers moves from itself with BF16
-experts (FP8 activation quantization alone), and the two SGLang dumps against
-each other.
+| SGLang default against SGLang `GDN_PREFILL=triton` | 0.153 | 0.006 | 0.252 | 8.7% |
+
+The last row settles it: SGLang moves from itself, with only the GDN prefill
+kernel changed, as far as it is from transformers (max 3.8 against 2.9). The
+differences are the model's own sensitivity to bf16 rounding on tokens that
+sit near a tie (they bunch on middling tokens, 0.2-0.25 median, in the prose
+paragraphs; code and likely tokens agree), not a mismatch of either engine:
+training in transformers and serving on SGLang see the same model within the
+spread SGLang has against itself. Neither the GDN state dtype (prefill keeps
+the state inside the kernel; the cached dtype matters from the next chunk or
+decode on) nor the prefill kernel is a fix.
+
+`--dequantize` (BF16 experts) did not fit: the container died while loading
+(~64 GiB of BF16 experts next to the FP8 n-gram table and the load buffers).
 
 ## How it runs
 
