@@ -38,8 +38,9 @@ image `a574b8c4d271` (SGLang 0.5.24.dev1+gcd1dc28; it chose an FP4 KV cache,
 | MTP, no list | 52.7 tok/s (accept 3.1) | 37.1 (1.7) | 40.7 (2.2) |
 | MTP, `DRAFT_VOCAB=ru` (Flash-Next's 65K) | 65.4 (2.8) | 46.7 (2.0) | 48.7 (2.0) |
 | MTP, own 49,152 list | 65.3 (2.9) | 47.2 (1.9) | 50.6 (1.9) |
-| MTP, own 32,768 list (`auto` once it is here) | **65.0** (2.9) | **47.0** (2.0) | **51.4** (2.0) |
+| MTP, own 32,768 list (`auto`) | **65.0** (2.9) | **47.0** (2.0) | **51.4** (2.0) |
 | DFlash2 (RadixArk, block 8, mem 0.65) | **91.4** (5.1) | 32.1 (1.6) | 39.9 (2.0) |
+| DFlash2, thinking on | 89.0 (3.2-6.6) | 38.4 (1.6) | 44.0 (2.3) |
 
 A list pays for itself because the MTP draft shares the model's 248,320-row
 BF16 head: 1.0 GB read per draft step, 3 steps a round, against 0.27 GB for
@@ -57,8 +58,11 @@ on Russian) with a dearer round (~50 ms, 8 tokens verified), so Russian drops
 to 32 (-32%) and English to 40 (-22%). Answers are the same either way (the
 target verifies), so the strategy is a choice per workload: `STRATEGY=dflash2`
 for code, MTP (default) for prose and mixed use. With DFlash2 the image kept a
-BF16 KV cache (`kv_cache_dtype=auto`). Not measured yet: NVFP4, HumanEval,
-other `MTP_STEPS`, either draft with thinking on.
+BF16 KV cache (`kv_cache_dtype=auto`). With thinking on, DFlash2 keeps its code
+speed on the median (89, but 72-106 across prompts: the reasoning parts accept
+3, the code parts 6) and gains on prose (reasoning text drafts better than the
+answer). Not measured yet: MTP with thinking on, NVFP4, HumanEval, other
+`MTP_STEPS`.
 
 One server at a time: `serve.sh` refuses next to the SGLang service or any
 other model container, and they refuse next to it.
@@ -161,6 +165,13 @@ reads less of the head (32K rows: 0.13 GB a draft step, against 0.27 GB for
 another size is rebuilt in seconds (`GB10_MODEL=qwen4-35b`, no server). Once
 `draft-vocab-32768.json` is here, `auto` takes it (`DRAFT_VOCAB_OWN` names
 another file).
+
+The committed `draft-vocab-32768.json` came from 337 answers (243,724 tokens,
+21,081 distinct ids). Held-out coverage on that tally: 87.7% at 16K, 91.7% at
+24K, 94.2% at 32K, 96.2% at 49K, 97.2% at 65K; Flash-Next's `ru` list 97.0%.
+The 3 points the 32K list gives up cost no measurable speed (above): a token
+the list misses is a rejected draft position, but such tokens are rare ones
+the draft would seldom have guessed anyway.
 
 ## LoRA (`LORA`)
 
