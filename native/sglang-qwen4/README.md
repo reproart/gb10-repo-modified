@@ -197,6 +197,26 @@ python3 ../bench/lora_check.py     # random: answers change a little; zero: byte
 LORA="random zero" ./serve.sh      # the same with MTP, and lora_check's speed section
 ```
 
+Two fixes the image needs for this (made at each start when `LORA` is set):
+
+- `patches/sglang_qwen4_lora.py` (`LORA_PATCH=1`). SGLang's
+  `Qwen4ExpForConditionalGeneration` runs a Qwen 3.5 text model but does not
+  pass on its `get_hidden_dim` / `supported_lora_modules`, as Qwen 3.5's own
+  multimodal class does; the LoRA pool then fell back to a config default that
+  knows neither the attention output gate nor the GDN projection, and the
+  first boot failed with `get_hidden_dim not implemented for in_proj_qkv`. The
+  patch adds the two (delegating to the text model), checked on the qwen4
+  branch's source (b69214f).
+- `../scripts/lora-fuse-gdn.py`. transformers and PEFT name the GDN input
+  projections `in_proj_qkv` + `in_proj_z`; SGLang runs one `in_proj_qkvz` and
+  takes a fused adapter only with one A for its four slices. Two adapters
+  with their own A are that exactly at twice the rank (A = [A_qkv; A_z],
+  B = block-diagonal), the other modules padded with zeros, alpha doubled:
+  the same B A on every row (checked: difference 0). `serve.sh` rewrites any
+  adapter whose `target_modules` name `in_proj_qkv` into
+  `CACHE_DIR/lora/fused/<name>` and serves that (the log says so); the
+  rank SGLang reports is the doubled one.
+
 What this settles before any training: whether SGLang's `qwen4` loads
 adapters with transformers' module names (strict loading fails the boot on a
 mismatch; `LORA_TARGETS` / `LORA_STRICT=0` to dig), whether LoRA runs together

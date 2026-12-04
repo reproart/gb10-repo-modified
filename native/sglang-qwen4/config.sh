@@ -111,7 +111,13 @@ DRAFT_VOCAB_OWN="${DRAFT_VOCAB_OWN:-$Q4_ROOT/draft-vocab-32768.json}"
 # BF16 originals. Unknown here: which modules SGLang's qwen4 accepts (strict
 # loading says), and LoRA together with the MTP / DFlash2 draft (STRATEGY=off if
 # it refuses).
+# SGLang's qwen4 image wires LoRA for Qwen4 only halfway: two fixes are made here
+# (README, LoRA): patches/sglang_qwen4_lora.py gives the Qwen4 class Qwen 3.5's
+# LoRA dims (LORA_PATCH=1, applied in the container when LORA is set), and an
+# adapter with transformers' GDN names (in_proj_qkv + in_proj_z) is rewritten
+# to SGLang's in_proj_qkvz by ../scripts/lora-fuse-gdn.py (exact, twice the rank).
 LORA="${LORA:-}"
+LORA_PATCH="${LORA_PATCH:-1}"
 LORA_RANDOM_RANK="${LORA_RANDOM_RANK:-16}"
 # Rank buffers are sized for the largest adapter at boot; set it, with
 # LORA_TARGETS, to load bigger ones later through /load_lora_adapter.

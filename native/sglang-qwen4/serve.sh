@@ -128,6 +128,22 @@ for g in "${lora_gen[@]}"; do
     $([ "$kind" = zero ] && echo --zero) || { rm -rf "$out"; echo "LORA: writing the $kind adapter failed" >&2; exit 1; }
 done
 
+# GDN: transformers / PEFT name the projections in_proj_qkv + in_proj_z, SGLang
+# runs one in_proj_qkvz; ../scripts/lora-fuse-gdn.py rewrites such an adapter
+# exactly (twice the rank), at each start, into CACHE_DIR/lora/fused/<name>.
+for i in "${!lora_paths[@]}"; do
+  name="${lora_paths[$i]%%=*}" dir="${lora_paths[$i]#*=}"
+  grep -q '"in_proj_qkv"\|"in_proj_z"\|\.in_proj_qkv"' "$dir/adapter_config.json" 2>/dev/null || continue
+  out="$CACHE_DIR/lora/fused/$name"
+  rm -rf "$out"; mkdir -p "$out"
+  docker run --rm --entrypoint python3 \
+    -v "$dir:$dir:ro" -v "$Q4_ROOT/../scripts:/gb10-scripts:ro" -v "$out:$out" \
+    "$ref" /gb10-scripts/lora-fuse-gdn.py "$dir" "$out" | sed "s|^|LORA $name: |" \
+    || { echo "LORA: fusing $name's GDN projections failed" >&2; exit 1; }
+  [ -f "$out/adapter_config.json" ] || { echo "LORA: fusing $name's GDN projections failed" >&2; exit 1; }
+  lora_paths[i]="$name=$out"
+done
+
 envs=(MAX_JOBS=4 HF_HUB_OFFLINE=1)
 # shellcheck disable=SC2206  # EXTRA_ENV is a NAME=value list, split on purpose
 extra_env=($EXTRA_ENV)
@@ -151,11 +167,11 @@ docker_args=(
 for p in "${lora_paths[@]}"; do docker_args+=(-v "${p#*=}:${p#*=}:ro"); done
 # BF16 maps the PLE table from NVMe: the checkpoint's own directory, so it is writable.
 [ "$WEIGHTS" = bf16 ] && [ "$MODEL_RO" = 1 ] && echo "note: WEIGHTS=bf16 maps the PLE table from the model directory; MODEL_RO=0 if the loader writes its cache there" >&2
-if [ -n "$vocab_file" ]; then
-  docker_args+=(-v "$(dirname "$vocab_file"):$(dirname "$vocab_file"):ro" -e "GB10_DRAFT_VOCAB=$vocab_file" --entrypoint bash)
-else
-  docker_args+=(--entrypoint sglang)
-fi
+patches=()
+[ "${#lora_paths[@]}" -gt 0 ] && [ "$LORA_PATCH" = 1 ] && patches+=(sglang_qwen4_lora.py)
+[ "${#patches[@]}" -gt 0 ] && docker_args+=(-v "$Q4_ROOT/patches:/gb10-patches:ro" -e "GB10_PATCHES=${patches[*]}")
+[ -n "$vocab_file" ] && docker_args+=(-v "$(dirname "$vocab_file"):$(dirname "$vocab_file"):ro" -e "GB10_DRAFT_VOCAB=$vocab_file")
+docker_args+=(--entrypoint bash)
 [ -t 0 ] && [ -t 1 ] && docker_args+=(-it)
 for e in "${envs[@]}"; do docker_args+=(-e "$e"); done
 
@@ -219,10 +235,12 @@ echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
 for p in "${lora_paths[@]}"; do echo "lora    \"$SERVED_MODEL_NAME:${p%%=*}\" <- ${p#*=}"; done
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
 echo
-if [ -n "$vocab_file" ]; then
-  # SGLang reads the token map with torch.load (spec_utils.load_token_map): a list.
-  exec docker run "${docker_args[@]}" "$ref" -c \
-    'python3 -c "
+# In the container: the patches, the draft vocabulary as SGLang's token map
+# (spec_utils.load_token_map: a torch.save'd list), then sglang.
+exec docker run "${docker_args[@]}" "$ref" -c \
+  'for p in $GB10_PATCHES; do out=$(python3 "/gb10-patches/$p") || exit 1; echo "patch $p: $out"; done
+if [ -n "$GB10_DRAFT_VOCAB" ]; then
+python3 -c "
 import json, sys, numpy, torch
 p = sys.argv[1]
 ids = (json.load(open(p))[\"ids\"] if p.endswith(\".json\") else numpy.load(p).tolist() if p.endswith(\".npy\")
@@ -230,6 +248,6 @@ ids = (json.load(open(p))[\"ids\"] if p.endswith(\".json\") else numpy.load(p).t
 ids = sorted({int(i) for i in ids})
 torch.save(ids, sys.argv[2])
 print(\"draft vocab:\", len(ids), \"ids from\", p)
-" "$GB10_DRAFT_VOCAB" /tmp/gb10-draft-vocab.pt || exit 1; exec sglang "$@"' bash "${args[@]}"
+" "$GB10_DRAFT_VOCAB" /tmp/gb10-draft-vocab.pt || exit 1
 fi
-exec docker run "${docker_args[@]}" "$ref" "${args[@]}"
+exec sglang "$@"' bash "${args[@]}"
