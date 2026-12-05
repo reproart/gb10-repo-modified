@@ -71,6 +71,50 @@ searching general knowledge, trusting the base, noticing contradictions).
 Left for an adapter: fewer searches per question (2-3 now), shorter answers,
 the doc questions' retrieval; or a niche where the model's memory misleads.
 
+## The knowledge base as an MCP server (`kb_mcp.py`)
+
+The same base and search for everyday use: in Claude Code, rebox or any MCP
+client. Pure Python 3.9+, no packages.
+
+```bash
+# Claude Code (it starts the server itself, stdio):
+claude mcp add gb10-kb -- python3 ~/gb10-repo-modified/native/train/hooks/kb_mcp.py
+# or as a service for clients on this machine (Streamable HTTP at /mcp):
+python3 kb_mcp.py --http 127.0.0.1:8765
+claude mcp add --transport http gb10-kb http://127.0.0.1:8765/mcp
+# other folders (notes, another project's docs), several at once:
+python3 kb_mcp.py --root ~/notes --root ~/gb10-repo-modified/native
+```
+
+Tools, all read-only:
+- `kb_search(query, k=5, path?)` returns the best passages, each with its file
+  and heading;
+- `kb_read(path, section?)` returns a file, or one section of it: a markdown
+  heading, or the block of a shell file that sets a knob;
+- `kb_files(path?)` lists the indexed files.
+
+The index rebuilds itself when files change (checked every 3 s, ~0.2 s a
+rebuild). Over HTTP the server is stateless and answers every POST with JSON.
+Browser requests from other origins are refused unless `--allow-origin` names
+them. Bound to anything but localhost, the base is open to whoever reaches the
+port. Any folder other than this repository is indexed by its `.md`, `.txt`
+and `.sh` files; dot-directories, `results`, `data` and builds are skipped.
+
+Checked with the MCP Python SDK's client over stdio and HTTP (handshake,
+`tools/list`, every tool, errors); also checked by hand: rebuild on a changed
+file, a batch, a notification, a foreign origin.
+
+**Search for knob names** (December 5, `kb.py`):
+- path and heading words weigh more than body words;
+- a passage that defines the knob the question names, and a passage from the
+  lane or profile it names, rank higher;
+- common Russian words are bridged to the configs' English ("порт" finds `PORT`).
+
+On the 237 config questions the defining passage now ranks first for every
+question; it was 39% with plain BM25, and 60% in the top 3. On the doc and trap
+questions the top 3 holds the answer for 42 of 48; it was 37. The pilot's evals
+above ran on the old search.
+
 ## Pieces
 
 - **`kb.py`**: the knowledge base. The repository's markdown (split at
