@@ -63,10 +63,42 @@ cd native/train/dflash2
 # the prompts: no GPU, the server may run; a small venv for pyarrow / huggingface_hub, once
 python3 -m venv ~/.venvs/gb10-data && ~/.venvs/gb10-data/bin/pip install -q pyarrow huggingface_hub
 ~/.venvs/gb10-data/bin/python prompts.py          # -> ~/.cache/gb10-train/dflash2/prompts.jsonl, eval-ru.jsonl
-# the answers, with the server up (../../sglang-qwen4/serve.sh, any strategy):
-python3 regenerate.py --limit 50                  # a trial: speed and a look at the answers
-python3 regenerate.py                             # the night run; rerun to continue after a stop
+# the answers: the server for throughput, not for one stream (see below)
+(cd ../../sglang-qwen4 && STRATEGY=off MAX_RUNNING=96 \
+  EXTRA_ARGS="--disable-radix-cache --max-mamba-cache-size 128 --cuda-graph-max-bs-decode 96" ./serve.sh)
+python3 regenerate.py --limit 50 --parallel 96    # a trial: speed and a look at the answers
+python3 regenerate.py --parallel 96               # the night run; rerun to continue after a stop
 ```
+
+The server for regeneration (measured December 5, FP8):
+- **No draft** (`STRATEGY=off`). The answers do not depend on the draft,
+  since speculative decoding keeps the target's distribution. At a batch of
+  dozens a draft on this MoE costs more than it saves.
+- **Many requests at once.** The limit was the pool of GDN states, not the KV
+  cache: with the default prefix cache each request held 3 slots, and the
+  server kept ~26 requests running with the rest queued.
+  - `--disable-radix-cache` (the prompts share no prefixes) brings it to one
+    slot a request;
+  - `--max-mamba-cache-size` sets the pool;
+  - `--cuda-graph-max-bs-decode` keeps the big batches on CUDA graphs. In this
+    image's SGLang it is the decode-only form of `--cuda-graph-max-bs`.
+
+| Server | Running | Decode tok/s |
+|---|---|---|
+| MTP, defaults (`regenerate.py`'s own count, 50 answers) | 32 | 142 |
+| no draft, defaults | ~26 (38 queued) | 235 |
+| no draft, the flags above | ~75 | 410-430 |
+
+Throughput grows with the batch, but not in proportion. At 26 requests a step
+takes ~0.11 s: the routed experts are read once a step, whatever the batch. At
+75 it takes ~0.18 s, as the GDN states and the expert GEMMs grow with the
+batch. At ~420 tok/s the ~15M tokens of the full run (about 800 an answer)
+take ~10 hours.
+
+Of the first 50 answers, 11 stopped at 1,536 tokens: 2 of them were still
+thinking, with no answer started. Those 2 are dropped when the data is
+prepared for SpecForge. The other cut answers stay: they are still the
+target's text.
 
 `prompts.py` downloads ~0.5 GB of parquet (GrandMaster-PRO-MAX 260 MB,
 UltraChat, Magicoder, GSM8K) and needs ~2 GB of memory; checked here with
