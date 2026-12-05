@@ -2,8 +2,8 @@
 """Prompts for regenerating the DFlash2 training data: Russian-heavy, with
 English chat, code and math kept in.
 
-    ../run.sh dflash2/prompts.py                     # in the serving image (huggingface_hub, pyarrow)
-    ../run.sh dflash2/prompts.py --ru 2000 --en 500 --code 500 --math 200     # smaller
+    ~/.venvs/gb10-data/bin/python prompts.py         # a venv with pyarrow and huggingface_hub
+    ~/.venvs/gb10-data/bin/python prompts.py --ru 2000 --en 500 --code 500 --math 200     # smaller
 
 Sources (Hugging Face datasets, read from the parquet files the Hub builds for
 every dataset, `refs/convert/parquet`):
@@ -15,7 +15,8 @@ every dataset, `refs/convert/parquet`):
   math  openai/gsm8k (main): the question
   eval  GrandMaster-PRO-MAX's test split, Russian: --eval prompts held out for
         measuring the draft, never trained on
-Prompts of 20 to 4,000 characters, deduplicated. Out (TRAIN_CACHE/dflash2):
+Prompts of 20 to 4,000 characters, deduplicated. Out (TRAIN_CACHE/dflash2,
+TRAIN_CACHE defaulting to ~/.cache/gb10-train as for regenerate.py):
 prompts.jsonl and eval-ru.jsonl, one {"id", "source", "lang", "prompt"} a line.
 """
 
@@ -96,7 +97,7 @@ def main():
     ap.add_argument("--code", type=int, default=3000)
     ap.add_argument("--math", type=int, default=1000)
     ap.add_argument("--eval", type=int, default=200)
-    ap.add_argument("--out", default=str(Path(os.environ.get("TRAIN_CACHE", ".")) / "dflash2"))
+    ap.add_argument("--out", default=str(Path(os.environ.get("TRAIN_CACHE", Path.home() / ".cache/gb10-train")) / "dflash2"))
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     rng = random.Random(a.seed)
