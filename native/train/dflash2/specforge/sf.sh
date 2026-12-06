@@ -147,8 +147,11 @@ case "$CMD" in
   *) echo "unknown command $CMD" >&2; exit 2 ;;
 esac'
 
+# the training container has the fixed name (the box check looks for it); the
+# others (metrics, export, ...) run beside it under their own
+name=gb10-specforge; [ "$cmd" = train ] || name="gb10-specforge-$cmd-$$"
 args=(
-  --rm --init --name gb10-specforge
+  --rm --init --name "$name"
   --gpus all --ipc host --network host --shm-size 16g
   --ulimit memlock=-1 --ulimit stack=67108864
   -v "$MODEL_DIR:$MODEL_DIR:ro"
