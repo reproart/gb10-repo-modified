@@ -46,7 +46,7 @@ the code acceptance stays.
    loss masks; RadixArk's draft converted from its SGLang layout to SpecForge's
    canonical one (weight names are a prefix rename) and checked by exporting it
    back bit for bit.
-3. **Training**: one Spark, capture server (Qwen4 FP8 at ~0.45 memory) and
+3. **Training**: one Spark, capture server (Qwen4 FP8 at 0.60 memory: its weights need 0.54) and
    trainer side by side; learning rate ~1e-4 (fine-tune), one pass.
 4. **Measure**: export to SGLang's layout, serve with
    `STRATEGY=dflash2 DRAFT_DIR=...`, `perf.py --only decode decode-ru decode-en`
@@ -159,7 +159,8 @@ The pieces:
 - **`sf.sh train`** starts, in one container:
   - Mooncake's master on localhost;
   - an SGLang capture server: Qwen4 FP8, prefill only, BF16 KV as when
-    serving, `--mem-fraction-static` 0.45;
+    serving, `--mem-fraction-static` 0.60 (Qwen4 FP8's weights alone need
+    0.54 of the box: SGLang refused 0.45);
   - SpecForge's producer and trainer (`--role both`).
 
   The server writes each prompt's hidden states into Mooncake, and the trainer

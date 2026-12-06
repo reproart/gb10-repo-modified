@@ -69,9 +69,11 @@ tracking:
 runtime:
   producer_lease: 4
   producer_concurrency: 4
-  # a few steps' worth of captured sequences ahead of the trainer (~100 MB each at 4K tokens)
-  in_flight_high_watermark: 96
-  in_flight_low_watermark: 48
+  # captured sequences ahead of the trainer: ~24 KB a token (6 x 2048 BF16),
+  # ~22 MB at the median 885 tokens, 100 MB at 4K; the store (6 GiB, in the
+  # same 128 GB as everything else) holds them
+  in_flight_high_watermark: 48
+  in_flight_low_watermark: 24
 
 output_dir: outputs                                      # sf.sh: TRAIN_CACHE/dflash2/runs/RUN
 
