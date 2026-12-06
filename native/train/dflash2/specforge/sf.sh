@@ -15,7 +15,8 @@
 #   ./sf.sh export CKPT OUT       a checkpoint of the run -> SGLang's layout (serve with DRAFT_DIR=OUT)
 #   ./sf.sh shell                 a shell in the container, the venv active
 #
-# Knobs: CAPTURE_MEM (the capture server's --mem-fraction-static, default 0.45),
+# Knobs: CAPTURE_MEM (the capture server's --mem-fraction-static, default 0.60:
+# Qwen4 FP8's weights alone need 0.54 of the box, the trainer gets the rest),
 # CONFIG (default qwen4-dflash2-ru.yaml here), RUN, MODEL_DIR / WEIGHTS as in
 # ../../../sglang-qwen4/config.sh (FP8 by default). Needs the whole box: refuses
 # next to a model server. Logs: TRAIN_CACHE/dflash2/runs/RUN/logs/.
@@ -25,7 +26,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../../../sglang-qwen4/config.sh"
 TRAIN_CACHE="${TRAIN_CACHE:-$HOME/.cache/gb10-train}"
 SF_COMMIT="${SF_COMMIT:-daeb05c5538010166febac668a4d0370effa4599}"
-CAPTURE_MEM="${CAPTURE_MEM:-0.45}"
+CAPTURE_MEM="${CAPTURE_MEM:-0.60}"
 CONFIG="${CONFIG:-$HERE/qwen4-dflash2-ru.yaml}"
 RUN="${RUN:-ru-$(date +%Y%m%d-%H%M)}"
 D="$TRAIN_CACHE/dflash2"
@@ -121,7 +122,7 @@ case "$CMD" in
     echo "store   mooncake_master on 127.0.0.1:35551 (log $L/mooncake.log)"
     SPECFORGE_SPEC_CAPTURE=1 MOONCAKE_MASTER_SERVER_ADDR=127.0.0.1:35551 \
     MOONCAKE_METADATA_SERVER=http://127.0.0.1:35880/metadata \
-    MOONCAKE_GLOBAL_SEGMENT_SIZE=$((16 << 30)) MOONCAKE_LOCAL_BUFFER_SIZE=$((2 << 30)) SGLANG_SPEC_CAPTURE_GPU_PUT=0 \
+    MOONCAKE_GLOBAL_SEGMENT_SIZE=$((6 << 30)) MOONCAKE_LOCAL_BUFFER_SIZE=$((512 << 20)) SGLANG_SPEC_CAPTURE_GPU_PUT=0 \
     python -m sglang.launch_server --model-path "$MODEL_DIR" --trust-remote-code --skip-tokenizer-init \
       --tp-size 1 --host 127.0.0.1 --port 30500 \
       --enable-return-aux-hidden-states --return-hidden-states-mode full --speculative-algorithm DFLASH \
