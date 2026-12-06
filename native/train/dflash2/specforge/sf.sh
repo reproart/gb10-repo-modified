@@ -59,11 +59,18 @@ setup() {
   [ -f "$V/.done" ] && return 0
   echo "setup   $V (SpecForge ${SF_COMMIT:0:8}, its capture plugin, Mooncake)"
   rm -rf "$V"; python3 -m venv --system-site-packages "$V"
+  # The image s python3 can itself be a venv, whose packages a venv made from it
+  # does not see (--system-site-packages reaches the base interpreter only): list
+  # its package directories in a .pth, after the venv s own.
+  sp=$("$V/bin/python" -c "import sysconfig; print(sysconfig.get_paths()[\"purelib\"])")
+  python3 -c "import sys; print(\"\n\".join(p for p in sys.path if p.endswith(\"-packages\")))" > "$sp/zz-gb10-image.pth"
+  echo "image   $(command -v python3): $(tr "\n" " " < "$sp/zz-gb10-image.pth")"
+  "$V/bin/python" -c "import torch, sys; print(\"venv    sees torch\", torch.__version__, \"at\", torch.__file__)"
   python3 -m pip list --format=freeze 2>/dev/null | grep -iE "^(torch|triton|transformers|tokenizers|huggingface[-_]hub|safetensors|numpy|sglang|flashinfer[-_a-z0-9]*|sgl[-_]kernel)==" > "$V/constraints.txt" || true
   echo "keeps   $(tr "\n" " " < "$V/constraints.txt")"
   "$V/bin/pip" install -q -c "$V/constraints.txt" datasets accelerate "click>=8.0" \
     openai-harmony pydantic psutil pyyaml requests tensorboard yunchang tqdm wandb
-  # liger needs only torch and triton, both the image s; pip s resolver will not take the image s triton
+  # liger needs only torch and triton, both the image s
   "$V/bin/pip" install -q --no-deps "liger-kernel>=0.8.3,<0.9"
   "$V/bin/python" -c "import mooncake.store" 2>/dev/null && command -v mooncake_master >/dev/null \
     || "$V/bin/pip" install -q -c "$V/constraints.txt" mooncake-transfer-engine-cuda13
