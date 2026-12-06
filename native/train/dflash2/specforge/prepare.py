@@ -19,7 +19,8 @@ Loss on what the target wrote: the reasoning, "</think>", the answer and the
 closing <|im_end|>; not the prompt, not the newline after <|im_end|> (the
 template's, not the model's). Answers cut at max_tokens: no <|im_end|> in the
 loss (the model never wrote it); cut while still thinking (no answer at all):
-dropped, as the template would close a reasoning the model did not close.
+the reasoning alone, the sequence ending where the model was cut, before the
+</think> the template would add (--drop-unfinished: dropped instead).
 Longer than --max-length: cut (the loss then ends at the cut).
 Out: TRAIN_CACHE/dflash2/train-tokens.jsonl (and a summary).
 """
@@ -47,6 +48,8 @@ def main():
     ap.add_argument("--model", default=os.environ.get("MODEL_DIR"), help="the Qwen4 checkpoint (its tokenizer)")
     ap.add_argument("--max-length", type=int, default=4096)
     ap.add_argument("--check", type=int, default=0, help="print this many examples token by token")
+    ap.add_argument("--drop-unfinished", action="store_true",
+                    help="drop answers cut while still thinking (default: keep their reasoning)")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     if not a.model:
@@ -55,6 +58,7 @@ def main():
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(a.model, trust_remote_code=True)
     im_end = tok.convert_tokens_to_ids("<|im_end|>")
+    think_end = tok.convert_tokens_to_ids("</think>")
 
     with open(a.regen) as f:
         rows = [json.loads(line) for line in f if line.strip()]
@@ -67,7 +71,8 @@ def main():
             meta = r.get("meta") or {}
             user, answer = r["conversations"][0], r["conversations"][1]
             cut = meta.get("finish") == "length"
-            if cut and not (answer.get("content") or "").strip():
+            unfinished = cut and not (answer.get("content") or "").strip()
+            if unfinished and (a.drop_unfinished or not answer.get("reasoning_content")):
                 stats["dropped: cut while thinking"] += 1
                 continue
             kw = {"reasoning_effort": "low"} if meta.get("thinking") else {"enable_thinking": False}
@@ -80,16 +85,26 @@ def main():
             if full[: len(prompt)] != prompt:
                 stats["dropped: prompt not a prefix"] += 1
                 continue
+            if unfinished:
+                # cut while thinking: keep the reasoning, stop before the </think> the template adds
+                ends = [i for i in range(len(prompt), len(full)) if full[i] == think_end]
+                if not ends:
+                    stats["dropped: no </think>"] += 1
+                    continue
+                full = full[: ends[-1]]
+                mask = [0] * len(prompt) + [1] * (len(full) - len(prompt))
+                stats["kept: cut while thinking (reasoning only)"] += 1
             # the template's newline after the last <|im_end|>; and <|im_end|> itself for a cut answer
             end = len(full)
-            while end > len(prompt) and full[end - 1] != im_end:
-                end -= 1
-            if end == len(prompt):
-                stats["dropped: no <|im_end|>"] += 1
-                continue
-            if cut:
-                end -= 1
-            mask = [0] * len(prompt) + [1] * (end - len(prompt)) + [0] * (len(full) - end)
+            if not unfinished:
+                while end > len(prompt) and full[end - 1] != im_end:
+                    end -= 1
+                if end == len(prompt):
+                    stats["dropped: no <|im_end|>"] += 1
+                    continue
+                if cut:
+                    end -= 1
+                mask = [0] * len(prompt) + [1] * (end - len(prompt)) + [0] * (len(full) - end)
             if len(full) > a.max_length:
                 stats["cut at --max-length"] += 1
                 full, mask = full[: a.max_length], mask[: a.max_length]
