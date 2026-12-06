@@ -105,3 +105,76 @@ UltraChat, Magicoder, GSM8K) and needs ~2 GB of memory; checked here with
 small counts (GrandMaster: 151,822 rows, 7,346 topic clusters). `regenerate.py`
 prints tokens/s and the hours left every 50 answers; checked against a fake
 server (resume included).
+
+## Step 2: SpecForge on the Spark (`specforge/`)
+
+Everything runs in the serving image, one container at a time, through
+`specforge/sf.sh`. The image's SGLang has the hooks SpecForge's capture
+plugin needs: `forward_observer`, `defer_response` with its completion
+protocol, aux hidden states.
+
+```bash
+cd native/train/dflash2/specforge
+./sf.sh setup              # once: a venv (SpecForge daeb05c5 + its capture plugin + Mooncake) over the image's packages
+./sf.sh convert            # RadixArk's draft -> ~/.cache/gb10-train/dflash2/radixark-canonical, checked
+./sf.sh prepare --check 3  # regen.jsonl -> train-tokens.jsonl (+ .summary.json), 3 examples shown
+./sf.sh plan               # what SpecForge would start, nothing started
+RUN=smoke ./sf.sh train data.max_prompts=64 training.save_interval=1   # a smoke run, server stopped
+./sf.sh train              # the run (RUN=ru-<date> by default)
+./sf.sh export ~/.cache/gb10-train/dflash2/runs/RUN/<checkpoint> ~/.cache/gb10-train/dflash2/draft-RUN
+(cd ../../../sglang-qwen4 && STRATEGY=dflash2 DRAFT_DIR=~/.cache/gb10-train/dflash2/draft-RUN ./serve.sh)
+```
+
+The pieces:
+- **`qwen4-35b-a3b-dflash2.yaml`** describes RadixArk's draft as a SpecForge
+  canonical config. It is SpecForge's Qwen3.8-27B DFlash2 preset at Qwen4's
+  width, with layers 19/23/27/31/35 and mask token 248077. It also takes causal
+  attention within the block: RadixArk's config says `is_causal: true`, the 27B
+  preset `false`.
+- **`convert_draft.py`** builds the draft from that config and inverts
+  SpecForge's SGLang rename (on the empty model, so every name is accounted
+  for). It loads RadixArk's tensors and saves them with SpecForge's own
+  `save_draft`, then checks the round trip with SpecForge's exporter. Checked
+  here on RadixArk's file (revision cb9d9b21):
+  - all 81 tensors come back bit for bit, and the exported `model.safetensors`
+    is byte for byte RadixArk's;
+  - the config matches but for `quantization_config: null`, which RadixArk's
+    older converter did not write.
+- **`prepare.py`** tokenizes with Qwen4's own tokenizer: its chat encoder is
+  remote code, and its README warns that rendering text and tokenizing it
+  again, as SpecForge's templates do, can give other token ids. Each example is
+  the prompt the server rendered, with the same settings `regenerate.py` used
+  (system "Reasoning effort is set to low/off."), then the answer:
+  - the loss covers the reasoning, `</think>`, the answer and `<|im_end|>`;
+  - a cut answer has no `<|im_end|>` in its loss;
+  - an answer cut while still thinking is dropped;
+  - SpecForge reads the result as pre-tokenized `input_ids` and `loss_mask`.
+- **`qwen4-dflash2-ru.yaml`** holds the training choices. They come from
+  SpecForge's 27B recipe (loss, exponential weighting gamma 7, 512 anchors,
+  the selector), scaled to one rank:
+  - 32 sequences a step, up to 4,096 tokens;
+  - learning rate 1e-4, as a fine-tune (the recipe trains from scratch at 5e-4);
+  - a WSD schedule, whose decay start is the fork point (`../../../docs/research-notes.md` §1.2);
+  - one pass over the data.
+- **`sf.sh train`** starts, in one container:
+  - Mooncake's master on localhost;
+  - an SGLang capture server: Qwen4 FP8, prefill only, BF16 KV as when
+    serving, `--mem-fraction-static` 0.45;
+  - SpecForge's producer and trainer (`--role both`).
+
+  The server writes each prompt's hidden states into Mooncake, and the trainer
+  reads them from there.
+
+Checked here, on CPU with SpecForge daeb05c5:
+- the conversion and its round trip;
+- the tokenization, on hand-made answers of every kind;
+- `sf.sh`'s `convert`, `prepare`, `plan` and `export` (inside a stand-in venv);
+- the config: SpecForge's `--plan` accepts it.
+
+Not tried yet, so the first things to watch on the Spark:
+- the venv over the image's torch (SpecForge pins torch 2.14.1 and
+  transformers 5.19.0, and is installed here without them);
+- the capture plugin on this SGLang branch;
+- Mooncake on aarch64;
+- memory with the server and the trainer side by side;
+- the trainer's speed.
