@@ -61,8 +61,10 @@ setup() {
   rm -rf "$V"; python3 -m venv --system-site-packages "$V"
   python3 -m pip list --format=freeze 2>/dev/null | grep -iE "^(torch|triton|transformers|tokenizers|huggingface[-_]hub|safetensors|numpy|sglang|flashinfer[-_a-z0-9]*|sgl[-_]kernel)==" > "$V/constraints.txt" || true
   echo "keeps   $(tr "\n" " " < "$V/constraints.txt")"
-  "$V/bin/pip" install -q -c "$V/constraints.txt" datasets accelerate "click>=8.0" "liger-kernel>=0.8.3,<0.9" \
+  "$V/bin/pip" install -q -c "$V/constraints.txt" datasets accelerate "click>=8.0" \
     openai-harmony pydantic psutil pyyaml requests tensorboard yunchang tqdm wandb
+  # liger needs only torch and triton, both the image s; pip s resolver will not take the image s triton
+  "$V/bin/pip" install -q --no-deps "liger-kernel>=0.8.3,<0.9"
   "$V/bin/python" -c "import mooncake.store" 2>/dev/null && command -v mooncake_master >/dev/null \
     || "$V/bin/pip" install -q -c "$V/constraints.txt" mooncake-transfer-engine-cuda13
   "$V/bin/pip" install -q --no-deps "specforge @ $SF_URL" \
