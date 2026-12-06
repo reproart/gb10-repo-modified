@@ -4,20 +4,31 @@ to its tracker; qwen4-dflash2-ru.yaml uses TensorBoard, in RUN_DIR/runs).
 
     ./sf.sh metrics [RUN]            the table (RUN: default the newest run)
     ./sf.sh metrics RUN --all        every metric at the last step
+
+accept: the mean accepted length of a block of 8 with the selector, greedy,
+teacher-forced on the training data (what serving's acceptance follows);
+walk: the same along the draft's own chain.
 """
 
 import argparse
 import math
 import os
-import re
 import sys
 from pathlib import Path
 
 D = Path(os.environ.get("D", Path.home() / ".cache/gb10-train/dflash2"))
-# the columns: the first metric matching each pattern
-COLUMNS = [("loss", r"(^|/)loss$|train/loss|loss/total"), ("acc", r"acc"), ("accept", r"accept|tau|acceptance"),
-           ("lr", r"(^|/)lr$"), ("grad", r"grad_norm"), ("step s", r"perf/.*step.*time|perf/.*step_s"),
-           ("wait s", r"perf/.*(wait|stream|data).*time|perf/.*wait"), ("seq/s", r"samples_per_s|seq.*per_s")]
+# the columns: the first of each list of tags that the run has (SpecForge daeb05c5's DFlash2 names)
+COLUMNS = [
+    ("loss", ["train/loss"]),
+    ("acc", ["train/acc", "train/dflash/hard_label/unary_top1_accuracy"]),
+    ("accept", ["train/dflash2/selector/greedy_accepted_length", "train/accepted_draft_tokens"]),
+    ("walk", ["train/dflash2/selector/walk_accepted_length"]),
+    ("lr", ["train/lr", "lr"]),
+    ("grad", ["train/grad_norm"]),
+    ("step s", ["perf/optimizer_step_time_s"]),
+    ("wait s", ["perf/data_wait_time_s"]),
+    ("seq/s", ["perf/global_samples_per_second"]),
+]
 
 
 def main():
@@ -53,8 +64,8 @@ def main():
             print(f"   {t:60s} {series[t][step]:.6g}  (step {step})")
         return
     cols = []
-    for name, pat in COLUMNS:
-        tag = next((t for t in tags if re.search(pat, t)), None)
+    for name, wanted in COLUMNS:
+        tag = next((t for t in wanted if t in series), None)
         if tag:
             cols.append((name, tag))
     steps = sorted({s for _, t in cols for s in series[t]})[-a.last:]
