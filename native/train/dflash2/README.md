@@ -179,3 +179,35 @@ Not tried yet, so the first things to watch on the Spark:
 - Mooncake on aarch64;
 - memory with the server and the trainer side by side;
 - the trainer's speed.
+
+### First runs on the Spark (December 6)
+
+- `setup` worked after three fixes:
+  - the image's `python3` is a venv (`/opt/sglang`), so its packages are added
+    to ours as site directories;
+  - SGLang is an editable install there, so its own `.pth` must be read;
+  - liger-kernel goes in without its dependencies.
+
+  The image has exactly SpecForge's pins: torch 2.14.1+cu130 and transformers 5.19.0.
+- `convert` on the Spark gave the same bit-identical round trip as here.
+- `prepare` gave ~19,000 examples, ~16.5M tokens, 14.5M of them with loss. The
+  median example is 885 tokens and the 90th percentile 1,649; 1,900 answers cut
+  while thinking keep their reasoning only.
+- The capture server needs `--mem-fraction-static` 0.60: Qwen4 FP8's weights,
+  PLE table included, take 0.541 of the box. The plugin came up as
+  `spec_capture_method: dflash`, layers [19, 23, 27, 31, 35].
+- Smoke runs, 64 and 320 sequences:
+  - capture runs at ~3.4 sequences/s, ~20 MB each in Mooncake;
+  - a 32-sequence step takes 21.6 s, all of it compute (data wait 0.01 s), so
+    training is the bottleneck: ~166 steps an hour, ~3.6 hours for one pass;
+  - export gives a config identical to RadixArk's.
+- SpecForge prints no step metrics on the console. They go to TensorBoard
+  (`./sf.sh metrics`).
+
+  RadixArk's draft on our mixture, after 10 steps of 32 at a decaying rate:
+
+  | Metric | Value |
+  |---|---|
+  | Accepted per block of 8 (selector, greedy, teacher-forced) | 3.25 |
+  | The same along the draft's own chain | 2.71 |
+  | Top-1 accuracy, positions 1 / 2 / 3 | 0.68 / 0.51 / 0.41 |
