@@ -1,0 +1,93 @@
+# Fine-tune RadixArk's DFlash2 draft for Qwen4-35B-A3B on the target's own
+# answers (Russian-heavy), on one DGX Spark: one SGLang capture server and one
+# trainer rank in the same container, the hidden states passing through a
+# local Mooncake store over TCP. sf.sh starts the store and the server and
+# fills in the paths below (model.target_model_path, draft, initialization,
+# data, output_dir, control dirs); this file holds the training choices.
+#
+# Shape from SpecForge's Qwen3.8-27B DFlash2 recipe (loss, weighting, anchors,
+# selector), scaled to one rank; a fine-tune, so a lower learning rate than its
+# from-scratch 5e-4, and a WSD schedule (constant, then a short decay), whose
+# decay start is a natural fork point.
+
+run_id: qwen4-dflash2-ru
+
+model:
+  target_model_path: /models/Qwen/Qwen4-35B-A3B-FP8      # sf.sh: MODEL_DIR
+  target_backend: sglang
+  trust_remote_code: true                                # Qwen4's tokenizer is remote code
+  embedding_key: model.language_model.embed_tokens.weight
+  lm_head_key: lm_head.weight
+  torch_dtype: bfloat16
+
+draft: qwen4-35b-a3b-dflash2.yaml                        # sf.sh: absolute path
+
+initialization:
+  checkpoint: radixark-canonical                         # sf.sh: convert_draft.py's output
+
+data:
+  prompts_path: train-tokens.jsonl                       # sf.sh: prepare.py's output (pre-tokenized)
+  max_length: 4096
+  dataloader_num_workers: 2
+  cache_dir: cache
+
+training:
+  loss:
+    execution:
+      chunk_size: 128
+    terms:
+      selector:
+        coefficient: 1.0
+  weighting:
+    kind: exponential
+    gamma: 7.0
+  num_epochs: 1
+  tp_size: 1
+  # one rank, 1 x 32 = 32 sequences per optimizer step (the recipe: 32-64)
+  batch_size: 1
+  accumulation_steps: 32
+  learning_rate: 0.0001
+  lr_scheduler: wsd
+  lr_scheduler_options:
+    decay_ratio: 0.2
+    decay_style: cosine
+  warmup_ratio: 0.03
+  max_grad_norm: 1.0
+  attention_backend: flex_attention
+  objective_options:
+    num_anchors: 512
+    selector_stop_gradient: false
+  save_interval: 100
+  log_interval: 5
+  dist_timeout: 30
+  seed: 42
+  prompt_seed: 42
+
+tracking:
+  report_to: none
+
+runtime:
+  producer_lease: 4
+  producer_concurrency: 4
+  # a few steps' worth of captured sequences ahead of the trainer (~100 MB each at 4K tokens)
+  in_flight_high_watermark: 96
+  in_flight_low_watermark: 48
+
+output_dir: outputs                                      # sf.sh: TRAIN_CACHE/dflash2/runs/RUN
+
+deployment:
+  mode: disaggregated
+  trainer:
+    nnodes: 1
+    nproc_per_node: 1
+  disaggregated:
+    control_dir: outputs/control                         # sf.sh: per run
+    consumer_state_dir: outputs/consumer-state           # sf.sh: per run
+    backend: mooncake
+    server_urls:
+      - http://127.0.0.1:30500
+    mooncake_metadata_server: http://127.0.0.1:35880/metadata
+    mooncake_master_server_addr: 127.0.0.1:35551
+    mooncake_protocol: tcp
+    client_buffer_size: 1073741824
+    receive_pool_bytes: 2147483648     # pinned receive buffers; the default 8 GiB is a lot of a 128 GB box
