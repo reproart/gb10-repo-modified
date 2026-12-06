@@ -58,13 +58,13 @@ training:
     num_anchors: 512
     selector_stop_gradient: false
   save_interval: 100
-  log_interval: 5
+  log_interval: 1
   dist_timeout: 30
   seed: 42
   prompt_seed: 42
 
 tracking:
-  report_to: none
+  report_to: tensorboard     # in RUN_DIR/runs; ./sf.sh metrics prints them (SpecForge prints none)
 
 runtime:
   producer_lease: 4

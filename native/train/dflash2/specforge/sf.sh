@@ -12,6 +12,7 @@
 #   ./sf.sh plan [overrides]      SpecForge's resolved plan, nothing started
 #   ./sf.sh train [overrides]     the run: RUN=name (default ru-<date>), overrides such as
 #                                 data.max_prompts=200 training.save_interval=20
+#   ./sf.sh metrics [RUN] [--all] the run's training metrics as a table (SpecForge prints none)
 #   ./sf.sh export CKPT OUT       a checkpoint of the run -> SGLang's layout (serve with DRAFT_DIR=OUT)
 #   ./sf.sh shell                 a shell in the container, the venv active
 #
@@ -30,7 +31,7 @@ CAPTURE_MEM="${CAPTURE_MEM:-0.60}"
 CONFIG="${CONFIG:-$HERE/qwen4-dflash2-ru.yaml}"
 RUN="${RUN:-ru-$(date +%Y%m%d-%H%M)}"
 D="$TRAIN_CACHE/dflash2"
-[ $# -ge 1 ] || { sed -n "2,22p" "$0" >&2; exit 2; }
+[ $# -ge 1 ] || { sed -n "2,24p" "$0" >&2; exit 2; }
 cmd="$1"; shift
 
 need_docker
@@ -107,6 +108,7 @@ case "$CMD" in
   prepare) exec python prepare.py --model "$MODEL_DIR" "$@" ;;
   plan) exec specforge train -c "$CONFIG" --plan "${overrides[@]}" "$@" ;;
   export) exec specforge export --checkpoint "$1" --converter sglang --output-dir "$2" ;;
+  metrics) exec python metrics.py "$@" ;;
   train)
     [ -d "$D/radixark-canonical" ] || { echo "no $D/radixark-canonical: ./sf.sh convert" >&2; exit 1; }
     [ -f "$D/train-tokens.jsonl" ] || { echo "no $D/train-tokens.jsonl: ./sf.sh prepare" >&2; exit 1; }
