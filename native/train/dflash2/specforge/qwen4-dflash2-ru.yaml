@@ -70,10 +70,11 @@ runtime:
   producer_lease: 4
   producer_concurrency: 4
   # captured sequences ahead of the trainer: ~24 KB a token (6 x 2048 BF16),
-  # ~22 MB at the median 885 tokens, 100 MB at 4K; the store (6 GiB, in the
-  # same 128 GB as everything else) holds them
-  in_flight_high_watermark: 48
-  in_flight_low_watermark: 24
+  # ~22 MB at the median 885 tokens, 40 MB at the 90th percentile, 100 MB at
+  # 4K; the store (8 GiB, in the same 128 GB as everything else) holds them.
+  # The low mark must cover one optimizer step's sequences (32).
+  in_flight_high_watermark: 64
+  in_flight_low_watermark: 32
 
 output_dir: outputs                                      # sf.sh: TRAIN_CACHE/dflash2/runs/RUN
 
