@@ -122,7 +122,7 @@ case "$CMD" in
     echo "store   mooncake_master on 127.0.0.1:35551 (log $L/mooncake.log)"
     SPECFORGE_SPEC_CAPTURE=1 MOONCAKE_MASTER_SERVER_ADDR=127.0.0.1:35551 \
     MOONCAKE_METADATA_SERVER=http://127.0.0.1:35880/metadata \
-    MOONCAKE_GLOBAL_SEGMENT_SIZE=$((6 << 30)) MOONCAKE_LOCAL_BUFFER_SIZE=$((512 << 20)) SGLANG_SPEC_CAPTURE_GPU_PUT=0 \
+    MOONCAKE_GLOBAL_SEGMENT_SIZE=$((8 << 30)) MOONCAKE_LOCAL_BUFFER_SIZE=$((512 << 20)) SGLANG_SPEC_CAPTURE_GPU_PUT=0 \
     python -m sglang.launch_server --model-path "$MODEL_DIR" --trust-remote-code --skip-tokenizer-init \
       --tp-size 1 --host 127.0.0.1 --port 30500 \
       --enable-return-aux-hidden-states --return-hidden-states-mode full --speculative-algorithm DFLASH \
