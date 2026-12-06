@@ -211,3 +211,43 @@ Not tried yet, so the first things to watch on the Spark:
   | Accepted per block of 8 (selector, greedy, teacher-forced) | 3.25 |
   | The same along the draft's own chain | 2.71 |
   | Top-1 accuracy, positions 1 / 2 / 3 | 0.68 / 0.51 / 0.41 |
+
+## Result of the first run (`ru1`, December 6)
+
+One pass over the ~19,000 sequences took 593 steps of 32, ~5 hours: 30 s a
+step, with checkpoint saves and the capture server sharing the GPU. Learning
+rate 1e-4, WSD. The training metrics (teacher-forced, on the whole mixture)
+moved little:
+- accepted per block from 3.04 to ~3.22;
+- along the draft's own chain from 2.56 to ~2.75.
+
+Served (`STRATEGY=dflash2`, FP8, KV BF16, one stream, `perf.py`, tok/s,
+median accepted length in brackets), RadixArk's draft and ours measured the
+same afternoon:
+
+| Draft | Code | Russian | English |
+|---|---|---|---|
+| RadixArk, thinking off | 91.9 (5.4) | 34.7 (1.6) | **46.6** (2.3) |
+| **ru1**, thinking off | **96.0** (4.8) | **41.4** (2.0) | 45.9 (2.5) |
+| RadixArk, thinking on | **92.3** (4.6) | 40.7 (1.7) | 45.3 (2.6) |
+| **ru1**, thinking on | 83.1 (5.1) | 41.5 (1.9) | 44.4 (2.4) |
+| MTP 2/1/3 + own 32K list, thinking on (for reference) | 64.8 | 50.9 | 51.8 |
+
+- **Russian, thinking off: +19%** (34.7 → 41.4). Code holds; English is the same.
+- **Thinking on: no gain.** Russian 40.7 → 41.5 is within the spread: the
+  RadixArk runs go from 38 to 49. Code may have lost ~10% (83 against 92),
+  though our runs spread from 78 to 103.
+
+  The likely cause is a mismatch between the data and the measurement. Our
+  thinking data was generated at `reasoning_effort` low ("Reasoning effort is
+  set to low." in the system turn). `perf.py --thinking` uses the template's
+  default, high, a different prompt and probably a different style of
+  reasoning. Code with thinking was also the smallest part of the data
+  (~1,000 sequences).
+- MTP is still the faster choice for prose (51 against 41), so it stays the
+  lane's default.
+
+Next, if worth it:
+- regenerate the thinking half at the default effort, with more code among it;
+- a learning rate of 3e-4 and two passes. The gradients are small (norm
+  ~0.3), and the from-scratch recipe uses 5e-4.
