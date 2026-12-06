@@ -3,6 +3,7 @@
 to its tracker; qwen4-dflash2-ru.yaml uses TensorBoard, in RUN_DIR/runs).
 
     ./sf.sh metrics [RUN]            the table (RUN: default the newest run)
+    ./sf.sh metrics RUN --avg 20     means over blocks of 20 steps (one step is noisy)
     ./sf.sh metrics RUN --all        every metric at the last step
 
 accept: the mean accepted length of a block of 8 with the selector, greedy,
@@ -36,6 +37,7 @@ def main():
     ap.add_argument("run", nargs="?", help="a run name under TRAIN_CACHE/dflash2/runs, or a directory")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--last", type=int, default=40, help="rows to show")
+    ap.add_argument("--avg", type=int, default=1, help="average over blocks of this many steps (e.g. 20)")
     a = ap.parse_args()
     runs = D / "runs"
     if a.run:
@@ -68,16 +70,24 @@ def main():
         tag = next((t for t in wanted if t in series), None)
         if tag:
             cols.append((name, tag))
-    steps = sorted({s for _, t in cols for s in series[t]})[-a.last:]
+    steps = sorted({s for _, t in cols for s in series[t]})
     print("columns: " + ", ".join(f"{n} = {t}" for n, t in cols))
-    print(f"{'step':>6} " + " ".join(f"{n:>10}" for n, _ in cols))
-    for s in steps:
+    if a.avg > 1:  # means over blocks of --avg steps: one batch of 32 is noisy (code vs prose)
+        rows = [(f"{b[0]}-{b[-1]}", b) for b in (steps[i:i + a.avg] for i in range(0, len(steps), a.avg))]
+    else:
+        rows = [(str(s), [s]) for s in steps]
+    rows = rows[-a.last:]
+    print(f"{'steps' if a.avg > 1 else 'step':>9} " + " ".join(f"{n:>10}" for n, _ in cols))
+    for label, block in rows:
         vals = []
         for _, t in cols:
-            v = series[t].get(s)
-            vals.append(f"{v:>10.4g}" if v is not None and not math.isnan(v) else f"{'':>10}")
-        print(f"{s:>6} " + " ".join(vals))
-
+            xs = [series[t][s] for s in block if s in series[t] and not math.isnan(series[t][s])]
+            vals.append(f"{sum(xs) / len(xs):>10.4g}" if xs else f"{'':>10}")
+        print(f"{label:>9} " + " ".join(vals))
+    if cols and steps:
+        total = sum(series[t].get(s, 0) for s in steps for n, t in cols if n == "step s")
+        if total:
+            print(f"{len(steps)} steps in {total / 3600:.2f} h of steps, {total / len(steps):.1f} s a step")
 
 if __name__ == "__main__":
     main()
