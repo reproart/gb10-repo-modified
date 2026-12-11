@@ -207,3 +207,18 @@ DRAFT_VOCAB) would cut the head's share.
 - DFlash2 accepts more (5 a step on code) but a step takes ~175-180 ms against
   MTP's ~52: something on its path is slow on GB10 (the draft's own weights,
   ~1 GB in BF16, are a few ms). Not diagnosed yet; MTP is the default.
+  On the same box Qwen4-35B-A3B's DFlash2 (`../sglang-qwen4/`, same eager
+  draft worker, a GQA draft) takes ~50 ms a step at ~5 accepted (96 tok/s on
+  code). So the cost is specific to this lane, not to DFlash on GB10 in
+  general. The suspects:
+  - the MLA draft's attention under flashinfer on SM121
+    (`DRAFT_ATTENTION_BACKEND`);
+  - the target verifying 8 tokens through the DSA layers on their SM12 path
+    (MTP verifies 4).
+
+  To find out:
+  1. `DRAFT_ATTENTION_BACKEND=triton STRATEGY=dflash2 ./serve.sh`;
+  2. `DFLASH_BLOCK=4`, to see whether the step cost changes;
+  3. `PROFILE=1 STRATEGY=dflash2 ./serve.sh`, then
+     `python3 ../bench/profile_decode.py`: GPU time per kernel group against
+     idle time.
