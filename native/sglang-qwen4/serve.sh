@@ -9,6 +9,7 @@
 #   WEIGHTS=nvfp4 ./serve.sh           RadixArk's NVFP4 (PLE in GPU memory)
 #   STRATEGY=dflash2 ./serve.sh        RadixArk's DFlash2 draft
 #   DRAFT_VOCAB=0 ./serve.sh           the MTP draft without the short vocabulary (default: ru)
+#   ABLATE=1 ./serve.sh                abliterated (Heretic's edit basis, applied as the weights load)
 #
 # Then, as for the other servers here (same port, bench/ unchanged):
 #   python3 ../bench/perf.py --only decode decode-ru decode-en
@@ -182,8 +183,24 @@ docker_args=(
 for p in "${lora_paths[@]}"; do docker_args+=(-v "${p#*=}:${p#*=}:ro"); done
 # BF16 maps the PLE table from NVMe: the checkpoint's own directory, so it is writable.
 [ "$WEIGHTS" = bf16 ] && [ "$MODEL_RO" = 1 ] && echo "note: WEIGHTS=bf16 maps the PLE table from the model directory; MODEL_RO=0 if the loader writes its cache there" >&2
+# ABLATE: the edit basis, checked here; the edit happens as the weights load.
+ablate_file=""
+case "$ABLATE" in
+  ""|0) ;;
+  1) ablate_file="$ABLATE_FILE_DEFAULT" ;;
+  *) ablate_file="$ABLATE" ;;
+esac
+if [ -n "$ablate_file" ]; then
+  [ -f "$ablate_file" ] || { echo "ABLATE: no edit basis at $ablate_file (download: see ABLATE in $Q4_ROOT/config.sh)" >&2; exit 1; }
+  [ "$WEIGHTS" = nvfp4 ] && { echo "ABLATE: not with WEIGHTS=nvfp4 (4-bit experts); fp8 or bf16" >&2; exit 2; }
+  [[ "$ABLATE_ALPHA" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "ABLATE_ALPHA must be a number, not '$ABLATE_ALPHA'" >&2; exit 2; }
+  ablate_file="$(cd "$(dirname "$ablate_file")" && pwd)/$(basename "$ablate_file")"
+  docker_args+=(-v "$(dirname "$ablate_file"):$(dirname "$ablate_file"):ro"
+                -e "GB10_ABLATE=$ablate_file" -e "GB10_ABLATE_ALPHA=$ABLATE_ALPHA")
+fi
 patches=()
 [ "${#lora_paths[@]}" -gt 0 ] && [ "$LORA_PATCH" = 1 ] && patches+=(sglang_qwen4_lora.py)
+[ -n "$ablate_file" ] && patches+=(sglang_qwen4_ablate_hook.py)
 [ "${#patches[@]}" -gt 0 ] && docker_args+=(-v "$Q4_ROOT/patches:/gb10-patches:ro" -e "GB10_PATCHES=${patches[*]}")
 [ -n "$vocab_file" ] && docker_args+=(-v "$(dirname "$vocab_file"):$(dirname "$vocab_file"):ro" -e "GB10_DRAFT_VOCAB=$vocab_file")
 docker_args+=(--entrypoint bash)
@@ -249,12 +266,14 @@ echo "serve   $spec, mem $MEM_FRACTION, ctx ${CONTEXT_LENGTH:-model default}, ru
   "images/video $([ "$MULTIMODAL" = 1 ] && echo on || echo off)"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
 for p in "${lora_paths[@]}"; do echo "lora    \"$SERVED_MODEL_NAME:${p%%=*}\" <- ${p#*=}"; done
+[ -n "$ablate_file" ] && echo "ablate  $ablate_file, alpha $ABLATE_ALPHA (log: GB10_ABLATE ... edited N attention writers, M routed experts)"
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
 echo
 # In the container: the patches, the draft vocabulary as SGLang's token map
 # (spec_utils.load_token_map: a torch.save'd list), then sglang.
 exec docker run "${docker_args[@]}" "$ref" -c \
-  'for p in $GB10_PATCHES; do out=$(python3 "/gb10-patches/$p") || exit 1; echo "patch $p: $out"; done
+  'export PYTHONPATH=/gb10-patches${PYTHONPATH:+:$PYTHONPATH}
+for p in $GB10_PATCHES; do out=$(python3 "/gb10-patches/$p") || exit 1; echo "patch $p: $out"; done
 if [ -n "$GB10_DRAFT_VOCAB" ]; then
 python3 -c "
 import json, sys, numpy, torch
