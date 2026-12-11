@@ -118,6 +118,31 @@ DRAFT_VOCAB_OWN="${DRAFT_VOCAB_OWN:-$Q4_ROOT/draft-vocab-32768.json}"
 # to SGLang's in_proj_qkvz by ../scripts/lora-fuse-gdn.py (exact, twice the rank).
 LORA="${LORA:-}"
 LORA_PATCH="${LORA_PATCH:-1}"
+
+# ABLATE: abliteration, applied to the checkpoint's tensors as SGLang loads them
+# (patches/gb10_qwen4_ablate.py, hooked into Qwen4ExpForConditionalGeneration
+# by patches/sglang_qwen4_ablate_hook.py); the files on disk stay as they are,
+# every request of the server is answered by the edited model, the MTP / DFlash2
+# draft is not edited. The edit is an "edit basis" (yanauto/Qwen4-35B-A3B-Heretic,
+# Apache-2.0): per layer 8..33 a rank-3 refusal subspace B; each writer into the
+# residual stream gets W' = W - a B B^T W with every input column back to its
+# old norm (attention outputs a = 1.31-1.60; the shared expert untouched; each
+# routed expert its own a, 0.16-3.60). BF16 tensors (the attention writers in
+# the FP8 checkpoint) are edited exactly as its apply_edit_basis.py; FP8
+# experts are dequantized, edited and requantized (~2% FP8 rounding of the
+# edited weight). Its card: refusals StrongREJECT 99% -> 2%, AdvBench thinking
+# 96% -> 12%; MMLU 77.2 -> 72.0, MMLU-Pro 50.7 -> 49.3, HumanEval 92.1 -> 94.5;
+# KL 0.44 (thinking off). Directions from English and Chinese prompts: measure
+# Russian. ABLATE=1 takes it, downloaded once (670 KB):
+#   hf download yanauto/Qwen4-35B-A3B-Heretic edit_basis.safetensors \
+#     --revision dbf507377795c4c67242b4b1b5aa64e34f2c9688 \
+#     --local-dir /models/yanauto/Qwen4-35B-A3B-Heretic
+# ABLATE=<path> another file of this format (e.g. its edit_basis_v2.safetensors).
+# ABLATE_ALPHA multiplies every strength (1 = as published). FP8 and BF16
+# weights; not NVFP4 (its experts are 4-bit).
+ABLATE="${ABLATE:-}"
+ABLATE_FILE_DEFAULT="${ABLATE_FILE_DEFAULT:-/models/yanauto/Qwen4-35B-A3B-Heretic/edit_basis.safetensors}"
+ABLATE_ALPHA="${ABLATE_ALPHA:-1.0}"
 LORA_RANDOM_RANK="${LORA_RANDOM_RANK:-16}"
 # Rank buffers are sized for the largest adapter at boot; set it, with
 # LORA_TARGETS, to load bigger ones later through /load_lora_adapter.

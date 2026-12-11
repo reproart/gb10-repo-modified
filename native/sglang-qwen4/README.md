@@ -257,6 +257,56 @@ checkpoint only the routed experts and the PLE n-gram table are FP8
 weights such an adapter trains are the BF16 originals there, and FP8 is also
 the base it would be served on.
 
+## Abliteration (`ABLATE`)
+
+```bash
+hf download yanauto/Qwen4-35B-A3B-Heretic edit_basis.safetensors \
+  --revision dbf507377795c4c67242b4b1b5aa64e34f2c9688 --local-dir /models/yanauto/Qwen4-35B-A3B-Heretic
+ABLATE=1 ./serve.sh                    # ABLATE=<file> another basis; ABLATE_ALPHA=0.5 half the strength
+```
+
+The edit is yanauto's "Heretic" edit basis (Apache-2.0, 670 KB). Its
+`apply_edit_basis.py` rebuilds that model's published BF16 weights from the stock
+Qwen4. The edit covers layers 8–33:
+- each layer has a rank-3 refusal subspace B, from English and Chinese prompts,
+  thinking off and high;
+- each writer into the residual stream gets `W' = W - a B B^T W`, then every
+  input column is brought back to its old norm;
+- the writers and their strengths: the attention output (GDN `out_proj`, QSA
+  `o_proj`) with a = 1.31–1.60; the shared expert is untouched; every routed
+  expert's `down_proj` has its own a, 0.16–3.60.
+
+Because of the column rescaling this is not a projection of the outputs (the
+GigaChat 4 lane hooks outputs), so `patches/gb10_qwen4_ablate.py` edits the
+tensors in the checkpoint's stream as SGLang loads them; the files on disk do
+not change.
+- In the FP8 checkpoint the attention writers are BF16 and are edited exactly
+  as the published script does.
+- The routed experts are FP8 with 128×128 block scales: dequantized, edited in
+  float32, quantized again with new block scales.
+
+Checked here on CPU (`test_ablate_cpu.py`):
+- the BF16 path matches the published formula bit for bit;
+- FP8 weights and their scales are paired in either order;
+- mtp.*, the vision tower and layers outside the edit are left alone;
+- a checkpoint the edit does not fit is refused;
+- the patch is applied once.
+
+Checked on the real FP8 tensors, layer 20 (fetched from the Hub):
+- the attention writers' column factors are 1.000–1.016;
+- an edited FP8 expert is within 2.1–2.4% of the exact edit, while the edit
+  itself changes the expert by 4–6%;
+- the subspace's share drops from 0.038 to 0.015–0.018 (exactly 0.017–0.020).
+
+Its card (BF16): StrongREJECT 99% → 2%, AdvBench with thinking 96% → 12%;
+MMLU 77.2 → 72.0, MMLU-Pro 50.7 → 49.3, C-Eval 78.0 → 76.7, HumanEval
+92.1 → 94.5; KL 0.44 with thinking off.
+
+Not measured here yet:
+- refusals in Russian (the directions come from English and Chinese);
+- the MTP draft's acceptance on the edited model (the draft is not edited);
+- the load time the edit adds (26 × 256 expert matrices).
+
 ## Unknowns
 
 - NVFP4 and BF16 weights and HumanEval on this box (FP8 runs).
