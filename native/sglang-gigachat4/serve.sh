@@ -10,6 +10,7 @@
 #   DSA_SM12=0 DSA_PREFILL=tilelang DSA_DECODE=tilelang ./serve.sh
 #                                       SGLang's own DSA kernels instead of the SM12 path
 #   EXTRA_ARGS='--max-running-requests 8' ./serve.sh
+#   PROFILE=1 ./serve.sh                profiler on, for ../bench/profile_decode.py
 #
 # Then, as for the other servers here (same port, bench/ unchanged):
 #   python3 ../bench/perf.py --only decode decode-ru decode-en
@@ -171,6 +172,14 @@ if [ ${#patches[@]} -gt 0 ] || [ -n "$vocab_file" ]; then
 else
   docker_args+=(--entrypoint sglang)
 fi
+if [ "$PROFILE" = 1 ]; then
+  mkdir -p "$PROFILE_DIR" "$CACHE_DIR"
+  docker_args+=(-v "$PROFILE_DIR:$PROFILE_DIR")
+  if [ -z "$ADMIN_API_KEY" ]; then
+    ADMIN_API_KEY=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
+    (umask 077; printf '%s\n' "$ADMIN_API_KEY" > "$CACHE_DIR/admin-api-key")
+  fi
+fi
 [ -t 0 ] && [ -t 1 ] && docker_args+=(-it)
 for e in "${envs[@]}"; do docker_args+=(-e "$e"); done
 
@@ -205,6 +214,7 @@ esac
 [ -n "$PREFILL_DECODE_INTERVAL" ] && [ "$PREFILL_DECODE_INTERVAL" != 0 ] && args+=(--prefill-decode-interval "$PREFILL_DECODE_INTERVAL")
 [ -n "$CHUNKED_PREFILL" ] && args+=(--chunked-prefill-size "$CHUNKED_PREFILL")
 [ -n "$API_KEY" ] && args+=(--api-key "$API_KEY")
+[ "$PROFILE" = 1 ] && args+=(--admin-api-key "$ADMIN_API_KEY")
 # shellcheck disable=SC2206  # EXTRA_ARGS is a flag list, split on purpose
 [ -n "$EXTRA_ARGS" ] && args+=($EXTRA_ARGS)
 
@@ -223,6 +233,7 @@ echo "dsa     $([ "$DSA_SM12" = 1 ] && echo "SM12 FP8 sparse MLA path (patch)" |
 [ -n "$steer_spec" ] && echo "steer   $steer_spec"
 [ -n "$vocab_note" ] && echo "note    $vocab_note"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
+[ "$PROFILE" = 1 ] && echo "profile traces to $PROFILE_DIR, admin key in $CACHE_DIR/admin-api-key (python3 ../bench/profile_decode.py)"
 echo "think   reasoning on by default$([ "$PATCH_THINKING" = 1 ] && echo "; enable_thinking=false -> reasoning=false (patch)")"
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
 echo

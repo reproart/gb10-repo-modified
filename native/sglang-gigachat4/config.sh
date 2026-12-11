@@ -51,6 +51,16 @@ CACHE_DIR="${CACHE_DIR:-$HOME/.cache/gb10-sglang-gigachat4}"
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-8888}"
 API_KEY="${API_KEY:-}"
+
+# PROFILE=1: for ../bench/profile_decode.py (where a decode step's time goes).
+# Newer SGLang opens /start_profile only with an admin API key, so one is set
+# (ADMIN_API_KEY, else a random one saved to $CACHE_DIR/admin-api-key, mode
+# 600, where the script finds it), and PROFILE_DIR is mounted at the same path
+# so the server's traces land on the host. The key guards only the admin
+# endpoints; the API stays as API_KEY says.
+PROFILE="${PROFILE:-0}"
+PROFILE_DIR="${PROFILE_DIR:-/tmp/gb10-profile}"
+ADMIN_API_KEY="${ADMIN_API_KEY:-}"
 SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-gigachat4-37b}"
 
 # Speculative decoding, the model card's two:
