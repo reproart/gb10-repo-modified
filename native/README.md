@@ -311,7 +311,7 @@ a model server's CUDA allocations, in nobody's RSS) and the process list who.
 run lost its engine to earlyoom with 1015 MiB available and 6 GiB of swap in
 use; nothing else was running that anyone knew of.
 
-Every server here (`./serve.sh`, `vllm-b12x/`, `sglang-inkling/`, `vllm-inkling/`, `vllm-ling/`, `vllm-ernie/`, `vllm-flash-ar/`, `tensorfold-dsv41/`,
+Every server here (`./serve.sh`, `vllm-b12x/`, `sglang-inkling/`, `vllm-inkling/`, `vllm-ling/`, `vllm-ernie/`, `vllm-flash-ar/`, `vllm-nemochonk/`, `tensorfold-dsv41/`,
 `vllm-dsv41/`, `tensorfold-glm53/`, `llamacpp/`) now runs `mem-prep.sh prep`
 before it starts, on both nodes for the pairs: with the GPU idle, it drops
 the page cache and compacts free memory, and prints a line with how much is
@@ -330,7 +330,7 @@ on it. It is a one-off before a start: `vm.compaction_proactiveness=0`
 (background compaction while serving) stays.
 
 The downloads, image pulls and copies (`tensorfold-dsv41/download.sh` and
-`build.sh`, `vllm-dsv41/pull.sh`, `vllm-b12x/pull.sh`, `sglang-inkling/pull.sh`, `sglang-gigachat4/pull.sh`, `sglang-qwen4/pull.sh`, `vllm-inkling/pull.sh`, `vllm-ling/pull.sh`, `vllm-ernie/build.sh`,
+`build.sh`, `vllm-dsv41/pull.sh`, `vllm-b12x/pull.sh`, `sglang-inkling/pull.sh`, `sglang-gigachat4/pull.sh`, `sglang-qwen4/pull.sh`, `vllm-inkling/pull.sh`, `vllm-ling/pull.sh`, `vllm-nemochonk/setup.sh`, `vllm-ernie/build.sh`,
 `vllm-flash-ar/build.sh`, `download.sh` and `prepare.sh`,
 `tensorfold-glm53/setup.sh`, `./serve.sh install`, `llamacpp/build.sh`)
 refuse while anything runs on a GPU of a node they touch: their Spark
@@ -985,6 +985,34 @@ one stream): 65.4 tok/s code, 46.7 Russian prose, 48.7 English prose; the
 list alone is +20-26%. `train/` holds the LoRA training probe for it
 (`train/probe.sh`: transformers 5.26 on the FP8 checkpoint, PEFT on attention
 and GDN, memory and speed per sequence length).
+
+## Mistral 5 Nano Preview (NemoChonk 95B-A7B) on vLLM: `vllm-nemochonk/`
+
+[`vllm-nemochonk/`](vllm-nemochonk/README.md) serves
+`mistralai/NemoChonk-Nano-95B-A7B-Preview`:
+- 95B MoE, 6.7B active; GDP linear attention + sparse MQA; 1M context; MTP,
+  images, tools;
+- Mistral 5 Ecosystem Open-Weight License, a modified MIT: a separate license
+  for a model-as-a-service business or above USD 1B revenue.
+
+It runs by tonyd2wild's community recipe (Apache-2.0). Mistral's vLLM fork has no GB10 path, as its MoE kernel needs tcgen05. The
+recipe sends sm_121 down the Hopper route with Humming's kernels, quantizes the
+BF16 trunk to INT4 at load (`VARIANT=E32`; `E` and `B` are closer to the
+checkpoint) and runs in a vllm-omni nightly, pinned here in `image.lock`. The
+recipe is cloned at a pinned commit, not copied.
+
+Measured as is (2026-12-19, E32, MTP 3), with reasoning at `low` because it cannot be
+switched off:
+
+| | |
+|---|---|
+| Decode, code | 63.1 tok/s |
+| Aggregate at 16 streams | 232 tok/s |
+| Prefill | ~3,000 tok/s up to 101K tokens |
+| Time to first token | 300 ms |
+
+Russian prose and quality are not measured yet. `bench/` now falls back to a top-level
+`reasoning_effort` when a server refuses `chat_template_kwargs`, as this one does.
 
 ## Ling-3.2-air on vLLM: `vllm-ling/`
 

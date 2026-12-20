@@ -233,6 +233,10 @@ def broken(text, expect=None):
     return ""
 
 
+# Set by chat() once a server has refused chat_template_kwargs and taken the request without them.
+_NO_TEMPLATE_KWARGS = False
+
+
 def chat(prompt, max_tokens, thinking=False, stream=False, timeout=3600, effort=None,
          ignore_eos=False, on_chunk=None):
     """One chat completion -> dict(e2e, ttft, completion_tokens, prompt_tokens,
@@ -254,6 +258,7 @@ def chat(prompt, max_tokens, thinking=False, stream=False, timeout=3600, effort=
     ignore_eos=True (vLLM / SGLang extension) forces exactly max_tokens tokens;
     a gateway may drop it — check completion_tokens.
     """
+    global _NO_TEMPLATE_KWARGS
     template_kwargs = {"enable_thinking": thinking}
     if effort:
         template_kwargs["reasoning_effort"] = effort
@@ -272,12 +277,35 @@ def chat(prompt, max_tokens, thinking=False, stream=False, timeout=3600, effort=
             body["stream_options"]["continuous_usage_stats"] = True
     if ignore_eos:
         body["ignore_eos"] = True
-    req = urllib.request.Request(CHAT_URL, json.dumps(body).encode(), HEADERS)
+
+    def plain(b):
+        """b for a server whose chat path takes no chat_template_kwargs (vLLM's Mistral tokenizer mode, as
+        ../vllm-nemochonk/ runs): the effort at the top level instead, `low` when thinking is off (it
+        cannot be switched off there), else the asked effort if the server knows it, else `high`."""
+        b = {k: v for k, v in b.items() if k != "chat_template_kwargs"}
+        b["reasoning_effort"] = (effort if effort in ("low", "high", "max") else "high") if thinking else "low"
+        return b
+
+    if _NO_TEMPLATE_KWARGS:
+        body = plain(body)
     t0 = time.perf_counter()
     try:
-        resp = urllib.request.urlopen(req, timeout=timeout)
+        resp = urllib.request.urlopen(urllib.request.Request(CHAT_URL, json.dumps(body).encode(), HEADERS),
+                                      timeout=timeout)
     except urllib.error.HTTPError as e:
-        raise RuntimeError(f"HTTP {e.code}: {e.read()[:300]!r}") from None
+        first = f"HTTP {e.code}: {e.read()[:300]!r}"
+        if e.code != 400 or _NO_TEMPLATE_KWARGS:
+            raise RuntimeError(first) from None
+        try:  # once: the same request without chat_template_kwargs; kept for the run if that works
+            t0 = time.perf_counter()
+            resp = urllib.request.urlopen(urllib.request.Request(CHAT_URL, json.dumps(plain(body)).encode(), HEADERS),
+                                          timeout=timeout)
+        except urllib.error.HTTPError:
+            raise RuntimeError(first) from None
+        _NO_TEMPLATE_KWARGS = True
+        print("note: the server refuses chat_template_kwargs (" + first[:120] + "); the rest of the run sends a "
+              "top-level reasoning_effort instead (`low` with thinking off: it cannot be switched off there)",
+              file=sys.stderr)
 
     ttft, usage, finish, content, stopped = None, {}, None, "", False
     with resp:
