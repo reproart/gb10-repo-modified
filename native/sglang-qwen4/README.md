@@ -406,6 +406,12 @@ WEIGHTS=nvfp4 STRATEGY=dflash2 PROFILE=1 ./serve.sh                        # the
 python3 ../bench/profile_decode.py
 ```
 
+**sojufx's server shape** (2026-12-24: 4 requests, CUDA graphs to 4, chunks of 8192, no images, no
+prefill-decode interval; the run had context 26,214, a typo for 262,144, which a 700-token
+answer does not reach): DFlash2 **111.4** code / 41.7 Russian / 56.3 English, the same as this
+directory's defaults (114.9 / 42.1 / 55.0). The server shape is not the gap: what is left is the
+benchmark (sparkDash, 400 tokens, their prompts) and whatever the profile shows.
+
 The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
 
 ## Unknowns
