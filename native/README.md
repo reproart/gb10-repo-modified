@@ -1013,8 +1013,8 @@ or BF16 weights (`WEIGHTS`), the MTP head or RadixArk's DFlash2 draft
 Flash-Next's draft lists, `ru` by default. Measured (FP8, MTP + `ru` list,
 one stream): 65.4 tok/s code, 46.7 Russian prose, 48.7 English prose; the
 list alone is +20-26%. sojufx's flags are knobs there now (on by default), and
-the pins moved to Qwen's updated MTP head; NVFP4 + DFlash2 is the next
-measurement. The same model natively on SGLang 1.0.1: `models/qwen4-35b.sh`. `train/` holds the LoRA training probe for it
+the pins moved to Qwen's updated MTP head. NVFP4 (2026-12-24): DFlash2 120.6
+tok/s code, MTP 60.5 Russian / 64.2 English (+28-42% on FP8). The same model natively on SGLang 1.0.1: `models/qwen4-35b.sh`. `train/` holds the LoRA training probe for it
 (`train/probe.sh`: transformers 5.26 on the FP8 checkpoint, PEFT on attention
 and GDN, memory and speed per sequence length).
 

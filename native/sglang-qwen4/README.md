@@ -354,11 +354,34 @@ WEIGHTS=nvfp4 ./serve.sh                                # NVFP4, MTP with the ne
 WEIGHTS=nvfp4 STRATEGY=dflash2 REPLAYSSM=0 ./serve.sh   # what ReplaySSM gives here
 ```
 
+Measured 2026-12-24: NVFP4 at `b5e5f103` (the new MTP head), sojufx's flags on (the defaults),
+`../bench/perf.py`, one stream, thinking off, BF16 KV, mem 0.65, against the FP8 rows above:
+
+| | code | Russian prose | English prose |
+|---|---|---|---|
+| NVFP4, DFlash2 (block 8) | **120.6** tok/s (accept 5.1-5.7) | 42.3 (1.6-1.8) | 56.7 (2.2-2.3) |
+| NVFP4, MTP 2/1/3 + own 32K list | 83.0 (2.6-2.9) | **60.5** (1.7-1.9) | **64.2** (1.8-2.0) |
+| FP8, DFlash2 (2026-12-04) | 91.4 (5.1) | 32.1 (1.6) | 39.9 (2.0) |
+| FP8, MTP + own 32K list (2026-12-04, old head) | 65.0 (2.9) | 47.0 (2.0) | 51.4 (2.0) |
+
+- **NVFP4 is +28-42% on every row**, with acceptance about as before: the expert weights
+  read half the bytes. Quality on this box is not measured yet (HumanEval).
+- **The split by text stays:** DFlash2 for code (120.6 against 83.0), MTP for prose (Russian
+  60.5 against 42.3, the fastest Russian of this box's MoE lanes; English 64.2 against 56.7).
+- **Against sojufx's 182 / 79** (sparkDash, code / English, DFlash2) this is 121 / 57. A DFlash2
+  round takes ~45 ms here (120.6 tok/s at ~5.4 accepted) against ~30 there. Not settled why.
+  The DFlash2 server started with 28.5 GiB free, the page cache not dropped and memory not
+  compacted (no passwordless sudo for `../scripts/mem-prep.sh`); the MTP one with 96.6 GiB free.
+  Next: the DFlash2 row again after `../scripts/mem-prep.sh sudoers`, and `REPLAYSSM=0` for its
+  share.
+- **MTP accepts 2.6-2.9 of 3 on code:** 2 draft steps are the cap there, so
+  `MTP_STEPS=3 MTP_DRAFT_TOKENS=4` is worth a run with the new head.
+
 The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
 
 ## Unknowns
 
-- NVFP4 and BF16 weights and HumanEval on this box (FP8 runs), and the new MTP head.
+- BF16 weights and HumanEval on this box (FP8 and NVFP4 speed measured).
 - LoRA with the DFlash2 draft (MTP works, above).
 - Whether a DFlash2 draft trained on Russian answers (SpecForge, from Qwen4's
   own outputs) closes the prose gap: RadixArk's accepts 1.6 on Russian, 5.1
