@@ -801,9 +801,25 @@ python3 bench/perf.py --only decode decode-ru decode-en
   (`cudaErrorUnsupportedPtxVersion`). The first boot will show it.
 - **Patches** (`patches/gb10_qwen4.py`, import hooks): LoRA dimensions for the Qwen4 class
   (1.0.1 still lacks them; `LORA=name=DIR`), and the text `<image>` no longer counts as an image.
-- Resolved here for aarch64 / Python 3.12 (210 packages; torch 2.15.0+cu134, sglang-kernel
-  0.4.12 with sm_121a, flashinfer 0.7.7). Not run on a Spark yet. The lock is written on the
-  first install; commit it once it serves.
+- Resolved for aarch64 / Python 3.12 (210 packages; torch 2.15.0+cu134, sglang-kernel 0.4.12
+  with sm_121a, flashinfer 0.7.7). Needs `python3.12-dev` (Python.h, for Triton), which DGX OS
+  lacks: `sudo apt install python3.12-dev build-essential`.
+- **Runs on driver 580** (2026-12-24): CUDA 13.4 PyTorch, the kernels JIT-compiled with the
+  host's nvcc 13.0, no PTX errors. Measured with `bench/perf.py`, one stream, thinking off,
+  against `sglang-qwen4/` (the day-0 image) on the same weights and flags:
+
+  | | code | Russian prose | English prose |
+  |---|---|---|---|
+  | native 1.0.1, DFlash2 | 98.5 tok/s (accept 3.8-5.4) | 40.2 | 56.8 |
+  | Docker day-0, DFlash2 | 114.9-120.6 (4.9-5.7) | 42.1-42.3 | 55.0-56.7 |
+  | native 1.0.1, MTP 3/1/4 + 32K list | 88.6 (3.2-3.5) | 58.5 | 61.4 |
+  | Docker day-0, MTP 3/1/4 + 32K list | 93.2 (3.0-3.6) | 61.3 | 63.2 |
+
+  A DFlash2 round takes the same ~44 ms on both; on code 1.0.1 accepts fewer drafted tokens
+  (~4.3 against ~5.2), hence -14%. MTP is 3-5% slower on 1.0.1, prose level within the spread.
+  So the SGLang version is not what separates this box from sojufx's 182 tok/s; the Docker lane
+  stays the faster one for now, this profile the one without Docker and with patches as import
+  hooks.
 
 ### Ornith 1.5 35B-A3B
 
