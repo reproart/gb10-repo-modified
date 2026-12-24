@@ -8,6 +8,10 @@ ViT-G/14 perception encoder):
 - quantization-aware-distilled NVFP4 (17.4 GB) with a DFlash-2 drafter (1.9 GB);
 - Apache-2.0 with Meta's usage policy.
 
+Everything we know about this model in one place (in Russian): the model, memory and long
+context, our measurements, the adapter ecosystem, how to train and prepare data, open
+questions: [`../docs/muse-glimmer.md`](../docs/muse-glimmer.md).
+
 This directory runs it as the official vLLM recipe does on DGX Spark
 (`vllm-project/vllm` `recipes/models/meta-models/Muse-Glimmer-1.5-30B.yaml`,
 `dgx_spark_gb10: verified`): the `vllm/vllm-openai:muse-glimmer-15` image, NVFP4 and

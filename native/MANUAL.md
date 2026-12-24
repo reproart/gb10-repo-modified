@@ -31,6 +31,9 @@
   модель есть в main SGLang, но не в релизе, поэтому ночной образ LMSYS.
 - **SGLang в Docker** (`sglang-qwen4/`) — Qwen4 35B-A3B на образе LMSYS
   `qwen4` из кукбука; та же модель нативно на SGLang 1.0.1 — профиль `qwen4-35b`.
+- **vLLM в Docker** (`vllm-muse-glimmer/`) — Muse Glimmer 1.5 30B NVFP4 от Meta с LoRA-адаптерами
+  поверх официальных весов и обучением своих LoRA на Spark; всё по модели — справочник
+  [`docs/muse-glimmer.md`](docs/muse-glimmer.md).
 - **vLLM в Docker на двух Spark** (`vllm-ernie/`) — ERNIE 5.5 Flash Preview, с рантаймом jjang-ai или без.
 - **vLLM в Docker** (`vllm-flash-ar/`) — Flash-Next в int4 AutoRound от Intel
   (рецепт blazux → Saren-Arterius, ваша копия).
