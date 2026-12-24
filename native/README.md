@@ -1031,8 +1031,13 @@ Its tensors were recomputed here from the edit file and Meta's weights (layers 0
 relative difference 1.4e-6).
 
 `lora/edit_to_lora.py` turns any directional edit into such an adapter: the first tool for
-LoRA "hooks" of our own. Not run on the Spark yet; published single-stream speed
-32-77 tok/s, depending on setup.
+LoRA "hooks" of our own. Published single-stream speed 32-77 tok/s, depending on setup.
+
+Adapters of our own train on the Spark (`train/`): Meta's NVFP4 weights dequantized to BF16,
+the MLP inputs rounded as vLLM rounds them, LoRA r16 on 364 modules at ~94 tok/s and 70 GiB
+at 4K tokens (measured 2026-12-24). The training copy's logprobs match the server's to about
+twice vLLM's own run-to-run spread, and a probe adapter trained there changed vLLM's
+answers as trained. First real adapter: the hooks pilot (`train/hooks/`, `train/sft.sh`).
 
 ## Ling-3.2-air on vLLM: `vllm-ling/`
 

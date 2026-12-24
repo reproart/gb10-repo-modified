@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-"""LoRA SFT for Qwen4-35B-A3B on one DGX Spark, with forks from the middle.
+"""LoRA SFT on one DGX Spark, with forks from the middle: Qwen4-35B-A3B, or Muse
+Glimmer 1.5 (the model directory's config.json says which).
 
     ./run.sh sft.py --data base.jsonl --name trunk                    # in the serving image, see run.sh
     ./run.sh sft.py --fork RUNS/trunk/fork --data base.jsonl:0.4 niche.jsonl:0.6 --tokens 2e6 --name niche
     ./run.sh sft.py --fork RUNS/trunk/fork --grow-rank 16 --data ... --name niche-wide
+    ../vllm-muse-glimmer/train/sft.sh --data ... --name hooks          # Muse Glimmer, its image and base
 
-The model as ../train/qwen4_lora_probe.py measured it: Qwen's FP8 checkpoint in
+Qwen4, as ../train/qwen4_lora_probe.py measured it: Qwen's FP8 checkpoint in
 transformers 5.26 (FP8 experts and n-gram table frozen), a PEFT LoRA on the
 attention and GDN projections (the modules ../sglang-qwen4/ serves adapters
 on), activation checkpointing, ~390 tok/s at 4K tokens.
+
+Muse Glimmer, as ../vllm-muse-glimmer/train/muse_lora_probe.py measured it: Meta's
+NVFP4 checkpoint dequantized to BF16 (../vllm-muse-glimmer/train/dequant.sh), the
+MLP inputs fake-quantized to NVFP4 under the adapters as vLLM's W4A4 kernels round
+them (--no-fakequant: BF16), a LoRA on the text layers' q / k / v / o and MLP
+gate / up / down (--targets attn,mlp), ~94 tok/s at 4K tokens. Tool-call
+arguments go to its template as objects (JSON strings are parsed).
 
 Data: JSON lines, one example a line, either
     {"messages": [{"role": "user", "content": ...}, {"role": "assistant", "content": ...,
@@ -34,7 +43,8 @@ fork's function is unchanged and the niche gets room of its own (the
 optimizer starts fresh then). --resume DIR continues a run from OUT/last/.
 
 Out: OUT/adapter (PEFT, targets by name: serve with
-LORA="name=OUT/adapter" ../sglang-qwen4/serve.sh), OUT/fork, OUT/last,
+LORA="name=OUT/adapter" ../sglang-qwen4/serve.sh, or LORAS="name=OUT/adapter"
+../vllm-muse-glimmer/serve.sh), OUT/fork, OUT/last,
 OUT/log.jsonl (one line per logged step), OUT/run.json (arguments, data,
 eval losses).
 """
@@ -52,7 +62,25 @@ from pathlib import Path
 TARGET_SETS = {
     "attn": r"self_attn\.(q|k|v|o)_proj",
     "gdn": r"linear_attn\.(in_proj_qkv|in_proj_z|out_proj)",
+    "mlp": r"mlp\.(gate|up|down)_proj",   # Muse: never self_attn.gate_proj (the attention's output gate)
 }
+# per model family: the transformers class, default targets, measured train speed (tok/s at 4K, for the plan),
+# where its adapters are served, and the checkpoint name adapters record as their base
+ARCHS = {
+    "qwen4": {"cls": "Qwen4MoeForConditionalGeneration", "targets": "attn,gdn", "tok_s": 390,
+              "serve": 'LORA="{name}={path}" ../sglang-qwen4/serve.sh', "base": None},
+    "muse": {"cls": "MuseGlimmerForConditionalGeneration", "targets": "attn,mlp", "tok_s": 94,
+             "serve": 'LORAS="{name}={path}" ../vllm-muse-glimmer/serve.sh',
+             "base": "meta-models/Muse-Glimmer-1.5-30B-NVFP4"},
+}
+
+
+def detect_arch(model_dir):
+    try:
+        mt = json.loads((Path(model_dir) / "config.json").read_text()).get("model_type", "")
+    except (OSError, ValueError):
+        mt = ""
+    return "muse" if mt.startswith("muse_glimmer") else "qwen4"
 
 
 def targets_regex(names):
@@ -62,12 +90,26 @@ def targets_regex(names):
 
 # ---- data ----------------------------------------------------------------
 
-def encode(tok, ex, seq_len, template_kwargs):
+def args_as_objects(messages):
+    """Tool-call arguments as objects (Muse's template refuses JSON strings); the input is left as it is."""
+    out = []
+    for m in messages:
+        if m.get("tool_calls"):
+            m = dict(m, tool_calls=[dict(c, function=dict(c["function"], arguments=(
+                json.loads(c["function"].get("arguments") or "{}")
+                if isinstance(c["function"].get("arguments"), str) else c["function"].get("arguments") or {})))
+                for c in m["tool_calls"]])
+        out.append(m)
+    return out
+
+
+def encode(tok, ex, seq_len, template_kwargs, arch="qwen4"):
     """(input ids, labels with -100 outside the loss, cut?) for one example."""
     if "messages" in ex:
         kw = dict(template_kwargs)
         kw.update(ex.get("chat_template_kwargs") or {})
-        d = tok.apply_chat_template(ex["messages"], tools=ex.get("tools"), tokenize=True, return_dict=True,
+        msgs = args_as_objects(ex["messages"]) if arch == "muse" else ex["messages"]
+        d = tok.apply_chat_template(msgs, tools=ex.get("tools"), tokenize=True, return_dict=True,
                                     return_assistant_tokens_mask=True, **kw)
         ids, mask = list(d["input_ids"]), list(d["assistant_masks"])
         labels = [t if m else -100 for t, m in zip(ids, mask)]
@@ -80,7 +122,7 @@ def encode(tok, ex, seq_len, template_kwargs):
     return ids[:seq_len], labels[:seq_len], cut
 
 
-def load_source(path, tok, seq_len, template_kwargs, limit=None):
+def load_source(path, tok, seq_len, template_kwargs, limit=None, arch="qwen4"):
     out, cut, empty = [], 0, 0
     with open(path) as f:
         for n, line in enumerate(f):
@@ -89,7 +131,7 @@ def load_source(path, tok, seq_len, template_kwargs, limit=None):
             if limit and len(out) >= limit:
                 break
             try:
-                ids, labels, c = encode(tok, json.loads(line), seq_len, template_kwargs)
+                ids, labels, c = encode(tok, json.loads(line), seq_len, template_kwargs, arch)
             except Exception as e:  # noqa: BLE001 - any bad line: name it and stop
                 raise SystemExit(f"{path}:{n + 1}: {type(e).__name__}: {e}") from None
             if not any(x != -100 for x in labels[1:]):
@@ -145,15 +187,36 @@ def lr_at(step, total, a, peak, decay_only):
 
 # ---- model ---------------------------------------------------------------
 
+def add_muse_fake_quant(model, model_dir):
+    """The MLP inputs rounded to NVFP4 under the adapters (muse_lora_probe.add_fake_quant); hooks put on."""
+    from safetensors.torch import load_file
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "vllm-muse-glimmer" / "train"))
+    from muse_lora_probe import add_fake_quant
+    sp = Path(model_dir) / "act_scales.safetensors"
+    if not sp.exists():
+        raise SystemExit(f"{sp} missing: make the base with ../vllm-muse-glimmer/train/dequant.sh, or --no-fakequant")
+    return add_fake_quant(model, load_file(str(sp)))
+
+
 def load_model(a, rank, alpha):
     import torch
     import transformers
     from peft import LoraConfig, get_peft_model
-    cls = getattr(transformers, "Qwen4MoeForConditionalGeneration", None) or transformers.AutoModelForImageTextToText
+    cls = getattr(transformers, ARCHS[a.arch]["cls"], None)
+    if cls is None and a.arch == "muse":
+        raise SystemExit(f"transformers {transformers.__version__} has no MuseGlimmerForConditionalGeneration (5.27+)")
+    cls = cls or transformers.AutoModelForImageTextToText
     cuda = a.device.startswith("cuda")
     t0 = time.time()
     model = cls.from_pretrained(a.model, dtype=torch.bfloat16 if cuda else torch.float32, device_map=a.device)
     model.config.use_cache = False
+    if hasattr(model.config, "text_config"):
+        model.config.text_config.use_cache = False
+    if a.arch == "muse":
+        if a.no_fakequant:
+            print("MLP inputs stay BF16 (--no-fakequant), unlike vLLM's W4A4 kernels", flush=True)
+        else:  # before PEFT, so the hooks stay on the base layers and the LoRA branch sees BF16
+            print(f"MLP inputs fake-quantized to NVFP4: {add_muse_fake_quant(model, a.model)} hooks", flush=True)
     if hasattr(model, "activation_checkpointing_enable"):
         model.activation_checkpointing_enable(activation_checkpointing_kwargs={"use_reentrant": False})
     else:
@@ -192,11 +255,13 @@ def load_lora(model, state, grow_from=None):
                 p[:, :grow_from].copy_(v.to(p.dtype))
 
 
-def save_adapter(model, path, names):
+def save_adapter(model, path, names, base=None):
     model.save_pretrained(str(path))
     cfg_path = Path(path) / "adapter_config.json"
     cfg = json.loads(cfg_path.read_text())
-    cfg["target_modules"] = names  # SGLang wants names, not a regex
+    cfg["target_modules"] = names  # SGLang and vLLM want names, not a regex
+    if base:  # the served checkpoint, not the dequantized copy trained on
+        cfg["base_model_name_or_path"] = base
     cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
 
 
@@ -204,10 +269,10 @@ def target_names(model):
     return sorted({k.split(".lora_A.")[0].split(".")[-1] for k, _ in model.named_parameters() if ".lora_A." in k})
 
 
-def save_checkpoint(model, opt, path, meta):
+def save_checkpoint(model, opt, path, meta, base=None):
     import torch
     path.mkdir(parents=True, exist_ok=True)
-    save_adapter(model, path / "adapter", target_names(model))
+    save_adapter(model, path / "adapter", target_names(model), base)
     torch.save({"lora": lora_state(model), "opt": opt.state_dict(), "meta": meta}, path / "state.pt")
     (path / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
 
@@ -236,7 +301,9 @@ def main():
     ap.add_argument("--name", default=time.strftime("sft-%Y%m%dT%H%M%S"))
     ap.add_argument("--out", help="default: $TRAIN_CACHE/runs/NAME")
     ap.add_argument("--model", default=os.environ.get("MODEL_DIR", "/models/Qwen/Qwen4-35B-A3B-FP8"))
-    ap.add_argument("--targets", default="attn,gdn", help="attn and / or gdn")
+    ap.add_argument("--targets", default=None, help="attn, gdn, mlp (default: attn,gdn for Qwen4, attn,mlp for Muse)")
+    ap.add_argument("--arch", choices=["auto", *ARCHS], default="auto", help="default: from the model's config.json")
+    ap.add_argument("--no-fakequant", action="store_true", help="Muse: leave the MLP inputs in BF16")
     ap.add_argument("--rank", type=int, default=16)
     ap.add_argument("--alpha", type=float, default=None, help="default: = rank")
     ap.add_argument("--dropout", type=float, default=0.05)
@@ -266,6 +333,9 @@ def main():
         sys.exit("--grow-rank goes with --fork")
     if a.fork and a.resume:
         sys.exit("--fork or --resume, not both")
+    a.arch = detect_arch(a.model) if a.arch == "auto" else a.arch
+    a.targets = a.targets or ARCHS[a.arch]["targets"]
+    base_name = ARCHS[a.arch]["base"]
     out = Path(a.out or Path(os.environ.get("TRAIN_CACHE", ".")) / "runs" / a.name)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -294,7 +364,7 @@ def main():
     sources, weights, data_info = [], [], []
     for spec in a.data:
         path, _, w = spec.rpartition(":") if spec.rpartition(":")[2].replace(".", "", 1).isdigit() else (spec, "", "")
-        ex, cut, empty = load_source(path, tok, a.seq_len, template_kwargs, a.limit)
+        ex, cut, empty = load_source(path, tok, a.seq_len, template_kwargs, a.limit, a.arch)
         if not ex:
             sys.exit(f"{path}: no example with tokens in the loss")
         n_tok = sum(len(i) for i, _ in ex)
@@ -309,11 +379,12 @@ def main():
     steps = max(1, math.ceil(total_tokens / a.batch_tokens))
     decay_only = bool(a.fork)
     fork_step = None if decay_only else steps - max(1, round(a.decay * steps))
-    eval_ex = load_source(a.eval, tok, a.seq_len, template_kwargs)[0] if a.eval else []
+    eval_ex = load_source(a.eval, tok, a.seq_len, template_kwargs, arch=a.arch)[0] if a.eval else []
     print(f"plan: {total_tokens:,} tokens, {steps} steps of ~{a.batch_tokens:,}, peak lr {a.lr:g}, "
           + ("decay only (fork)" if decay_only else f"warmup {a.warmup:.0%}, decay {a.decay:.0%} "
              f"({a.decay_shape}) from step {fork_step} (the fork is saved there)")
-          + f"; at ~390 tok/s about {total_tokens / 390 / 3600:.1f} h", flush=True)
+          + f"; {a.arch}, at ~{ARCHS[a.arch]['tok_s']} tok/s about "
+          f"{total_tokens / ARCHS[a.arch]['tok_s'] / 3600:.1f} h", flush=True)
     run = {"args": vars(a), "data": data_info, "steps": steps, "rank": rank, "alpha": alpha, "eval": []}
     if a.resume and (out / "run.json").exists():
         run["eval"] = json.loads((out / "run.json").read_text()).get("eval", [])
@@ -344,7 +415,8 @@ def main():
 
     def meta(step, lr):
         return {"name": a.name, "step": step, "steps": steps, "lr": lr, "peak_lr": a.lr, "rank": rank,
-                "alpha": alpha, "fork_step": fork_step, "decay_only": decay_only, "targets": a.targets}
+                "alpha": alpha, "fork_step": fork_step, "decay_only": decay_only, "targets": a.targets,
+                "arch": a.arch}
 
     def do_eval(tag, step):
         if eval_ex:
@@ -359,7 +431,7 @@ def main():
     lr = a.lr
     for step in range(step0, steps):
         if fork_step is not None and step == fork_step:
-            save_checkpoint(model, opt, out / "fork", meta(step, lr))
+            save_checkpoint(model, opt, out / "fork", meta(step, lr), base_name)
             print(f"fork saved at step {step} (lr {lr:.3g}) -> {out / 'fork'}", flush=True)
             do_eval("fork", step)
         lr = lr_at(step, steps, a, a.lr, decay_only)
@@ -399,13 +471,13 @@ def main():
         if a.eval_every and (step + 1) % a.eval_every == 0:
             do_eval("every", step + 1)
         if a.save_every and (step + 1) % a.save_every == 0:
-            save_checkpoint(model, opt, out / "last", meta(step + 1, lr))
-    save_checkpoint(model, opt, out / "last", meta(steps, lr))
-    save_adapter(model, out / "adapter", names)
+            save_checkpoint(model, opt, out / "last", meta(step + 1, lr), base_name)
+    save_checkpoint(model, opt, out / "last", meta(steps, lr), base_name)
+    save_adapter(model, out / "adapter", names, base_name)
     do_eval("end", steps)
     run["passes"] = mixer.passes
     (out / "run.json").write_text(json.dumps(run, indent=2) + "\n")
-    print(f"adapter -> {out / 'adapter'}  (serve: LORA=\"{a.name}={out / 'adapter'}\" ../sglang-qwen4/serve.sh)")
+    print(f"adapter -> {out / 'adapter'}  (serve: {ARCHS[a.arch]['serve'].format(name=a.name, path=out / 'adapter')})")
 
 
 if __name__ == "__main__":

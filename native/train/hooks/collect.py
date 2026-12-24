@@ -3,9 +3,11 @@
 evaluate a model (or an adapter) on the held-out questions.
 
     python3 questions.py                                   # once: data/questions.jsonl
-    python3 collect.py collect                             # the server up (../../sglang-qwen4/serve.sh)
+    python3 collect.py collect                             # the server up (../../sglang-qwen4/serve.sh,
+                                                           #   or ../../vllm-muse-glimmer/serve.sh)
     python3 collect.py eval                                # the stock model
-    python3 collect.py eval --model qwen4-35b:hooks        # an adapter served with LORA=hooks=...
+    python3 collect.py eval --model qwen4-35b:hooks        # an adapter served with LORA=hooks=... (SGLang)
+    python3 collect.py eval --model hooks                  # an adapter served with LORAS=hooks=... (vLLM)
 
 collect, per question of the train split:
   1. closed book: asked --probe times without tools (temperature 0.7); "knows"
@@ -21,16 +23,21 @@ collect, per question of the train split:
      with that fact changed (the question's edit), and must answer the new
      value: "the base wins over memory" examples.
 The examples drop the teacher prompt (the adapter has to do it unprompted)
-and keep the tool. Out: data/hooks-train.jsonl (for ../sft.py),
-data/collect-log.jsonl (one line per question: knows, tries, passed, calls;
-the failures are the next round's material).
+and keep the tool and the chat_template_kwargs they were made with (--template).
+Every assistant turn keeps its reasoning, and the dialogue sends it back with
+each tool call, so the model works in the context it is trained in. Out:
+data/hooks-train-<model>.jsonl (for ../sft.py), data/collect-log-<model>.jsonl
+(one line per question: knows, tries, passed, calls; the failures are the next
+round's material).
 
 eval, per question of the eval split, as a client would use it (the tool
 offered, no teacher prompt): accuracy; search rate where the base model did
 not know (closed book) and where it did (or general questions); and the
 counterfactual accuracy (a base with the fact changed: does the answer follow
 the base). --arm closed (no tool) and --arm teacher (the teacher prompt) for
-comparison. Out: data/eval-<model>-<arm>.json.
+comparison. "Did not know" is the stock model's closed book (the adapter's
+parent on vLLM, the part before ":" on SGLang, or --base-model), probed once
+and kept in data/eval-knows-<stock model>.jsonl. Out: data/eval-<model>-<arm>.json.
 
 Endpoint: GB10_BASE_URL / GB10_API_KEY / GB10_MODEL as for ../../bench/.
 """
@@ -96,6 +103,30 @@ def chat(model, messages, tools, temperature, max_tokens, template_kwargs, tool_
         raise RuntimeError(f"HTTP {e.code}: {text[:300]}") from None
 
 
+def reasoning_of(m):
+    """The reply's reasoning: SGLang's reasoning_content, vLLM's reasoning."""
+    return m.get("reasoning_content") or m.get("reasoning") or ""
+
+
+def base_of(model):
+    """The stock model under an adapter id: "<base>:<adapter>" (SGLang), or the parent /v1/models names for it
+    (vLLM serves an adapter under its own name); the id itself for a stock model."""
+    if ":" in model:
+        return model.split(":")[0]
+    try:
+        cards = json.loads(common._get(f"{common.BASE_URL}/models"))["data"]
+    except Exception:  # noqa: BLE001 - no listing: take the id as it is
+        return model
+    for c in cards:
+        if c.get("id") == model and c.get("parent"):
+            return c["parent"]
+    return model
+
+
+def slug(model):
+    return model.replace(":", "_").replace("/", "_")
+
+
 def call_args(call):
     a = call["function"].get("arguments") or "{}"
     if isinstance(a, str):
@@ -121,8 +152,8 @@ def dialogue(model, question, kb, system, a, temperature):
         m = chat(model, msgs, None if last else [TOOL], temperature, a.max_tokens, a.template)
         tool_calls = [] if last else (m.get("tool_calls") or [])
         turn = {"role": "assistant", "content": m.get("content") or ""}
-        if m.get("reasoning_content"):
-            turn["reasoning_content"] = m["reasoning_content"]
+        if reasoning_of(m):
+            turn["reasoning_content"] = reasoning_of(m)
         if not tool_calls:
             example.append(turn)
             return turn["content"], example, calls
@@ -134,7 +165,13 @@ def dialogue(model, question, kb, system, a, temperature):
                 "name": c["function"]["name"],
                 "arguments": args if ARGS_AS_DICT[0] else json.dumps(args, ensure_ascii=False)}})
             kept.append({"id": cid, "type": "function", "function": {"name": c["function"]["name"], "arguments": args}})
-        msgs.append({"role": "assistant", "content": turn["content"], "tool_calls": sent})
+        # the reasoning goes back with the call: the training example keeps it, and so do the templates (Muse
+        # renders every assistant turn's reasoning, Qwen4 those after the last user turn), so the next step
+        # sees the context it will be trained in
+        back = {"role": "assistant", "content": turn["content"], "tool_calls": sent}
+        if turn.get("reasoning_content"):
+            back["reasoning_content"] = turn["reasoning_content"]
+        msgs.append(back)
         example.append(dict(turn, tool_calls=kept))
         for c in kept:
             calls += 1
@@ -150,8 +187,8 @@ def closed_book(model, q, a):
     for _ in range(a.probe):
         m = chat(model, [{"role": "user", "content": q["question"]}], None, 0.7, a.max_tokens, a.template)
         turn = {"role": "assistant", "content": m.get("content") or ""}
-        if m.get("reasoning_content"):
-            turn["reasoning_content"] = m["reasoning_content"]
+        if reasoning_of(m):
+            turn["reasoning_content"] = reasoning_of(m)
         out.append((passes(turn["content"], q["answers"]), turn))
     return out
 
@@ -170,13 +207,14 @@ def collect_one(q, kb, kb_edits, a, rng):
     examples = []
     if rec["knows"]:
         examples.append({"tools": [TOOL], "messages": [{"role": "user", "content": q["question"]}, probe[0][1]],
-                         "meta": {"id": q["id"], "type": "direct"}})
+                         "chat_template_kwargs": a.template, "meta": {"id": q["id"], "type": "direct"}})
     else:
         for t in range(a.tries):
             ans, ex, calls = dialogue(a.model, q["question"], kb, TEACHER, a, 0.7 if t else 0.3)
             if passes(ans, q["answers"]) and not leaked(ex) and calls <= a.max_calls - 1:
                 rec.update(passed=True, tries=t + 1, calls=calls)
-                examples.append({"tools": [TOOL], "messages": ex, "meta": {"id": q["id"], "type": "search"}})
+                examples.append({"tools": [TOOL], "messages": ex, "chat_template_kwargs": a.template,
+                                 "meta": {"id": q["id"], "type": "search"}})
                 break
         else:
             rec.update(passed=False, tries=a.tries)
@@ -187,7 +225,8 @@ def collect_one(q, kb, kb_edits, a, rng):
             ans, ex, calls = dialogue(a.model, q["question"], kb_cf, TEACHER, a, 0.7 if t else 0.3)
             if passes(ans, [edit["answer"]]) and not leaked(ex) and 0 < calls <= a.max_calls - 1:
                 rec.update(cf_passed=True, cf_tries=t + 1)
-                examples.append({"tools": [TOOL], "messages": ex, "meta": {"id": q["id"], "type": "counterfactual"}})
+                examples.append({"tools": [TOOL], "messages": ex, "chat_template_kwargs": a.template,
+                                 "meta": {"id": q["id"], "type": "counterfactual"}})
                 break
         else:
             rec.update(cf_passed=False)
@@ -307,8 +346,9 @@ def run(a):
         rngs = {q["id"]: random.Random(rng.random()) for q in qs}
         print(f"collect: {len(qs)} train questions on {a.model} at {common.BASE_URL}; closed book x{a.probe}, "
               f"up to {a.tries} dialogues, counterfactuals for {a.cf_share:.0%} of config questions", flush=True)
-        train = (out_dir / "hooks-train.jsonl").open("w")
-        log = (out_dir / "collect-log.jsonl").open("w")
+        train_path = out_dir / f"hooks-train-{slug(a.model)}.jsonl"
+        log_path = out_dir / f"collect-log-{slug(a.model)}.jsonl"
+        train, log = train_path.open("w"), log_path.open("w")
         stats = {"knows": 0, "search_ok": 0, "search_fail": 0, "cf_ok": 0, "cf_fail": 0, "examples": 0}
         with ThreadPoolExecutor(a.parallel) as pool:
             futs = [pool.submit(collect_one, q, kb, kb_edits, a, rngs[q["id"]]) for q in qs]
@@ -328,7 +368,7 @@ def run(a):
                     stats["cf_ok" if rec["cf_passed"] else "cf_fail"] += 1
                 if n % 10 == 0 or n == len(qs):
                     print(f"  {n}/{len(qs)}  {stats}  {time.time() - t0:.0f} s", flush=True)
-        print(f"-> {out_dir / 'hooks-train.jsonl'} ({stats['examples']} examples), {out_dir / 'collect-log.jsonl'}")
+        print(f"-> {train_path} ({stats['examples']} examples), {log_path}")
         return
     # eval
     qs = load_questions(a, "eval")
@@ -336,7 +376,7 @@ def run(a):
     if a.knows:
         knows = {r["id"]: r.get("knows", False) for r in read_jsonl(a.knows) if "knows" in r}
     else:  # the base model's closed-book knowledge on the eval questions, measured once and kept
-        kpath = out_dir / "eval-knows.jsonl"
+        kpath = out_dir / f"eval-knows-{slug(a.base_model)}.jsonl"   # per stock model
         if kpath.exists():
             knows = {r["id"]: r["knows"] for r in read_jsonl(kpath)}
         else:
@@ -354,7 +394,7 @@ def run(a):
         recs = list(pool.map(lambda q: eval_one(q, kb, kb_edits, a, knows), qs))
 
     summary = summarize(recs, {"model": a.model, "arm": a.arm, "n": len(recs), "seconds": round(time.time() - t0)})
-    path = out_dir / f"eval-{a.model.replace(':', '_').replace('/', '_')}-{a.arm}.json"
+    path = out_dir / f"eval-{slug(a.model)}-{a.arm}.json"
     path.write_text(json.dumps({"summary": summary, "records": recs}, ensure_ascii=False, indent=1))
     print_summary(summary)
     print(f"-> {path}   (python3 collect.py report {path} lists the misses)")
@@ -387,7 +427,7 @@ def main():
         report(a.file, a.top)
         return
     a.model = a.model or common.MODEL
-    a.base_model = a.base_model or a.model.split(":")[0]
+    a.base_model = a.base_model or base_of(a.model)
     a.template = json.loads(a.template)
     run(a)
 

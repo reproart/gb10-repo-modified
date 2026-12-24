@@ -25,7 +25,7 @@ GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../bench/lora_check.py
                               # every adapter: routed by its name, answers vs the base, decode tok/s
                               #   and the drafter's tokens per step with it (vLLM's counters)
 ./test-lane.sh                # serve.sh against stubs (23 checks)
-./train/test-train.sh         # train/'s dequant.sh, probe.sh, run.sh against stubs (12 checks)
+./train/test-train.sh         # train/'s dequant.sh, probe.sh, sft.sh, run.sh against stubs (14 checks)
 ```
 
 `lora_check.py` needs the `reasoning_effort` above: Muse's template ignores `enable_thinking`
@@ -248,8 +248,8 @@ transformers' `MuseGlimmerForConditionalGeneration` loads it:
   gate (`self_attn.gate_proj`, which vLLM's naming would take for the MLP's gate) and not the
   vision tower, whose q/k/v share the names.
 
-`compare` scores the same 300 tokens on the running server (`prompt_logprobs`). The fake-quantized
-dump should sit closer to vLLM than the BF16-input one.
+`compare` scores the same 300 tokens on the running server (`prompt_logprobs`); `--save` keeps the
+server's numbers, `--against` compares two dumps (two server runs: vLLM's spread against itself).
 
 `train/test_probe_cpu.py` runs the probe on CPU with a tiny random model of the same class
 (transformers 5.27.1, peft 0.22.0). It checks:
@@ -260,13 +260,47 @@ dump should sit closer to vLLM than the BF16-input one.
 
 `lora/test_dequant_base.py` checks the conversion.
 
-**Memory on the Spark, an estimate:**
-- the BF16 base: ~60 GB;
-- LoRA r16 on 364 modules, ~96M parameters, with AdamW: ~1.5 GB;
-- activations with checkpointing: a few GB at 4K;
-- the 202K-vocabulary logits in FP32: ~3.3 GB at 4K.
+### Measured (2026-12-24, the Spark)
 
-That is ~70-80 GB of the 121, so it should fit. The probe says.
+`dequant.sh`: 1436 tensors (468 NVFP4, 250 MXFP8) in 15 shards, 55.5 GiB, 156 MLP input scales;
+largest BF16 rounding 3.83e-3 relative (the bound is 2^-8 = 3.9e-3). Loading it in transformers:
+~6 minutes, MemAvailable down to 13 GiB on the way.
+
+The probe, LoRA r16 on 364 modules (95.8M parameters), 156 fake-quantization hooks, batch 1,
+activation checkpointing:
+
+| | 512 tokens | 2048 | 4096 |
+|---|---|---|---|
+| train (fwd + bwd + AdamW) | 5.64 s/step, 91 tok/s | 21.4 s, 96 tok/s | 43.6 s, 94 tok/s |
+| peak allocated | 58.3 GiB | 63.4 GiB | 70.2 GiB |
+| lowest MemAvailable | 53.2 GiB | 46.4 GiB | 38.5 GiB |
+
+~94 tok/s is ~340K tokens an hour. The loss fell to ~0 at 512 already: the probe repeats one
+text, so the longer lengths start memorised (its "did not fall" warning means that here).
+
+Logprobs over the same 299 tokens (|difference|, mean / median):
+
+| | mean | median |
+|---|---|---|
+| vLLM against itself (two runs in a row) | 0.063 | 0.0000 |
+| transformers, fake-quantized MLP inputs, against vLLM (4 runs) | 0.108-0.131 | 0.006-0.007 |
+| transformers fake-quantized against BF16 inputs | 0.095 | 0.0048 |
+
+- **The training copy matches the server** to about twice vLLM's own spread, and to the
+  median almost exactly. The differences sit on unlikely tokens (logprob < -5), where vLLM
+  itself moves by up to 2.7 between runs.
+- **vLLM's two runs agree exactly up to position 63** and part after it. Greedy chat answers
+  repeat byte for byte. Where the prefill spread comes from is not looked into.
+- **Fake quantization or not** cannot be told apart at this size: one or the other sits closer to
+  vLLM depending on the run. It stays on by default: vLLM does round the MLP inputs to FP4
+  (`FlashInferCutlassNvFp4LinearKernel` in the log).
+- **The probe's adapter, served:** routed by its name, and it moves the answers. The green-tea
+  answer came back nearly word for word from the probe's text. What was trained on the
+  dequantized base in transformers shows up in vLLM on NVFP4.
+- **Speed with it** (`lora_check`, one stream): Russian 20.4 tok/s base, 20.0 with it
+  (accept 1.78 and 2.28); code 56.7 and 67.7 (accept 5.15 and 6.08: the probe's text has the
+  same LRU-cache code). The drafter's 1.78 on Russian is the model's weak spot, not the
+  adapter's.
 
 ## LoRA "hooks" of our own
 
@@ -298,6 +332,28 @@ The steps after it, in order:
    activations, as in step 1.
 3. **Trained adapters (SFT / preference).** PEFT on the NVFP4 weights dequantized to BF16, with
    the MLP inputs fake-quantized (`train/`, next section up), served on NVFP4 via `LORAS`. spellbreak trained r = 32 on q / k / v / o this way.
+
+### The hooks pilot on Muse (`train/sft.sh`)
+
+The first trained adapter: `../train/hooks/` (research notes §1.1), the adapter that learns
+when to search a knowledge base and what to ask, not the facts. The niche is this repository,
+searched with `kb_search`. Collection and eval run against this server; training is
+`../train/sft.py` through `train/sft.sh`.
+
+```bash
+cd ../train/hooks && python3 questions.py
+(cd ../../vllm-muse-glimmer && NO_VIDEO=1 LORAS=none ./serve.sh)     # another terminal
+python3 collect.py eval && python3 collect.py eval --arm teacher && python3 collect.py eval --arm closed
+python3 collect.py collect                                            # -> data/hooks-train-muse-glimmer.jsonl
+# server stopped, from this directory:
+./train/sft.sh --data ../train/hooks/data/hooks-train-muse-glimmer.jsonl --name hooks --seq-len 8192 --dry-run
+./train/sft.sh --data ../train/hooks/data/hooks-train-muse-glimmer.jsonl --name hooks --seq-len 8192
+NO_VIDEO=1 LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh
+(cd ../train/hooks && python3 collect.py eval --model hooks)
+```
+
+What changed for Muse, and why, is in `../train/hooks/README.md` (Muse Glimmer 1.5 on vLLM).
+`train/test_sft_cpu.py` runs `sft.py` on a tiny random Muse on CPU (14 checks).
    - Keep to the modules vLLM maps: `q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj` +
      `up_proj` (MLP), `down_proj`.
    - Leave out the attention's output gate (`self_attn.gate_proj`), as spellbreak did
@@ -319,5 +375,6 @@ The steps after it, in order:
 | `lora/edit_to_lora.py`, `lora/test_edit_to_lora.py` | a directional edit as a PEFT LoRA on NVFP4 / BF16 weights; its test |
 | `lora/dequant_base.py`, `lora/test_dequant_base.py` | the NVFP4 checkpoint as BF16 of the same values + the MLP input scales; its test |
 | `train/dequant.sh`, `train/probe.sh`, `train/run.sh` | make that base; the training probe; the runner (the serving image + transformers 5.27.1 / peft 0.22.0) |
-| `train/test-train.sh` | those three against stubs: mounts, arguments, refusals |
+| `train/test-train.sh` | those and `sft.sh` against stubs: mounts, arguments, refusals |
 | `train/muse_lora_probe.py`, `train/test_probe_cpu.py` | the probe (fake-quantized MLP inputs, LoRA, steps, logprobs vs vLLM); its CPU test |
+| `train/sft.sh`, `train/test_sft_cpu.py` | LoRA SFT (`../train/sft.py`) on the dequantized base; its CPU test on a tiny Muse |

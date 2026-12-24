@@ -56,7 +56,15 @@ python3 ../bench/lora_check.py probe --runs 0
   ready for `LORA=`; `serve.sh` fuses the GDN projections), `fork/`, `last/`,
   `log.jsonl`, `run.json` (arguments, data counts, eval losses).
 - `--dry-run` tokenizes and prints the plan (examples, tokens, loss tokens,
-  cuts, steps, hours at ~390 tok/s) without loading the model.
+  cuts, steps, hours at the model's measured speed) without loading the model.
+- **Muse Glimmer 1.5**: the same script, picked by the model directory's
+  `config.json`; `../vllm-muse-glimmer/train/sft.sh` runs it in that lane's image
+  on the dequantized NVFP4 base. LoRA on `self_attn.{q,k,v,o}_proj` and
+  `mlp.{gate,up,down}_proj` (`--targets attn,mlp`), the MLP inputs fake-quantized
+  to NVFP4 under the adapters (`--no-fakequant` to skip), tool-call arguments
+  parsed to objects for its template, adapters recorded against Meta's NVFP4
+  checkpoint (`LORAS=` in `../vllm-muse-glimmer/serve.sh`). ~94 tok/s at 4K.
+  Checked on CPU by `../vllm-muse-glimmer/train/test_sft_cpu.py`.
 
 `run.sh` mounts the checkpoint, this repository (read-only) and
 `~/.cache/gb10-train`; put data in the repository or the cache, or name its

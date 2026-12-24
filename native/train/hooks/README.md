@@ -15,13 +15,67 @@ python3 collect.py eval                      # the stock model, tool offered, no
 python3 collect.py eval --arm teacher        # with the teacher prompt
 python3 collect.py eval --arm closed         # no tool at all
 python3 collect.py report data/eval-qwen4-35b-tools.json    # the misses, by group
-python3 collect.py collect                   # training data -> data/hooks-train.jsonl
+python3 collect.py collect                   # training data -> data/hooks-train-qwen4-35b.jsonl
 # server stopped:
-../run.sh sft.py --data hooks/data/hooks-train.jsonl --name hooks --seq-len 8192
+../run.sh sft.py --data hooks/data/hooks-train-qwen4-35b.jsonl --name hooks --seq-len 8192
 # serve and measure the adapter:
 (cd ../../sglang-qwen4 && LORA="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh)
 python3 collect.py eval --model qwen4-35b:hooks
 ```
+
+Muse Glimmer 1.5 (`../../vllm-muse-glimmer/`, vLLM) runs the same loop; its section is below.
+Files are named after the model (`hooks-train-<model>.jsonl`, `collect-log-<model>.jsonl`,
+`eval-knows-<stock model>.jsonl`), so the two models' data stay apart. Runs before
+December 24 wrote `hooks-train.jsonl`, `collect-log.jsonl` and `eval-knows.jsonl` (Qwen4's).
+
+## Muse Glimmer 1.5 on vLLM
+
+```bash
+cd native/train/hooks && python3 questions.py
+# the stock model, no adapter (another terminal; NO_VIDEO=1 starts ~3 minutes sooner):
+(cd ../../vllm-muse-glimmer && NO_VIDEO=1 LORAS=none ./serve.sh)
+python3 collect.py eval                      # baseline: tool offered, no prompt
+python3 collect.py eval --arm teacher        # with the teacher prompt
+python3 collect.py eval --arm closed         # no tool
+python3 collect.py report data/eval-muse-glimmer-tools.json
+python3 collect.py collect                   # -> data/hooks-train-muse-glimmer.jsonl
+# server stopped; from native/vllm-muse-glimmer:
+./train/sft.sh --data ../train/hooks/data/hooks-train-muse-glimmer.jsonl --name hooks --seq-len 8192 --dry-run
+./train/sft.sh --data ../train/hooks/data/hooks-train-muse-glimmer.jsonl --name hooks --seq-len 8192
+NO_VIDEO=1 LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh
+# from native/train/hooks:
+python3 collect.py eval --model hooks        # vLLM serves the adapter under its own name
+GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../../bench/lora_check.py hooks --max-tokens 600
+```
+
+What differs from Qwen4:
+- **The reply's reasoning** comes as `reasoning` on vLLM, `reasoning_content` on SGLang; both
+  are kept.
+- **The reasoning goes back with each tool call.** Muse's template renders every assistant
+  turn's reasoning, so the training example has it, and the next step at collection time sees
+  the same context. Qwen4's template keeps the reasoning after the last user turn, the same
+  thing within one question.
+- **Tool-call arguments** reach Muse's template as objects: vLLM parses them when serving,
+  `../sft.py` when training (the template refuses a JSON string).
+- **The examples carry their `chat_template_kwargs`** (`{"reasoning_effort": "low"}`, as
+  collected). Muse writes the strength into its system prompt (`Reasoning strength: 8.`), so
+  training renders the same prompt the dialogue ran with.
+- **"Did not know" for an adapter** is its parent's closed book (`/v1/models`), not its own.
+- **Training** (`../../vllm-muse-glimmer/train/sft.sh`) is `../sft.py` on Meta's NVFP4 weights
+  dequantized to BF16, the MLP inputs rounded to NVFP4 as vLLM rounds them, LoRA on q / k / v / o
+  and gate / up / down of the 52 text layers. The probe measured ~94 tok/s and 70 GiB at 4K
+  tokens. One search with 3 passages renders to ~1.8K tokens with Muse's system prompt and the
+  tool's description, so `--seq-len 8192` holds 3-4 searches; the dry run counts the cuts.
+
+The baseline decides what the adapter is for. Qwen4 already searched right on this niche (93%,
+below). If Muse does too, what is left is fewer searches and shorter answers; if it does not
+search, or searches general knowledge, that is the adapter's job.
+
+`test_collect_stub.py` runs `collect` and `eval` against a stand-in vLLM server (the reasoning
+field, the reasoning sent back, the files per model, an adapter's parent);
+`../../vllm-muse-glimmer/train/test_sft_cpu.py` runs `../sft.py` on a tiny random Muse (a hooks
+example's arguments and loss mask, the fake quantization under the adapters, a run with eval
+and fork). Neither has met the real model yet.
 
 ## First eval of the stock model (2026-12-04; 64 questions, before traps and implicit phrasing)
 
@@ -137,17 +191,17 @@ above ran on the old search.
 - **`verify.py`**: a reply passes when it contains an accepted answer: case,
   Markdown and ё/е ignored; numbers compared as numbers (0.6 = 0.60, 8,888,
   248 320, a decimal comma as in "69,5"); `/regex/` for the rest.
-- **`collect.py collect`** (train split): closed book `--probe` times (the
+- **`collect.py collect`** (train split, out: `data/hooks-train-<model>.jsonl`): closed book `--probe` times (the
   model "knows" when all pass) → a direct-answer example; otherwise up to
   `--tries` dialogues with `kb_search` under a teacher prompt, the first whose
   answer passes becomes the example; `--cf-share` of the config questions also
   run against a base with the fact changed and must answer the new value. The
   examples keep the tool and drop the teacher prompt, so the adapter learns to
   do it unprompted; dialogues whose reasoning mentions the instructions are
-  dropped. `data/collect-log.jsonl` keeps what failed (next round's material).
+  dropped. `data/collect-log-<model>.jsonl` keeps what failed (next round's material).
 - **`collect.py eval`** (eval split, temperature 0): accuracy per kind; search
   rate where the base model did not know (closed book, probed once and kept in
-  `data/eval-knows.jsonl`) and where it did; the counterfactual: the answer
+  `data/eval-knows-<stock model>.jsonl`) and where it did; the counterfactual: the answer
   follows the changed base, or keeps the remembered value. Arms: `tools`
   (default: tool offered, no prompt, as a client would), `teacher`, `closed`.
 
