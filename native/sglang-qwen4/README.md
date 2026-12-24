@@ -1,5 +1,9 @@
 # Qwen4 35B-A3B on SGLang (LMSYS qwen4 container)
 
+Handbook in Russian (the model, our measurements, the manual, running it as a service):
+[`../docs/qwen4-35b.md`](../docs/qwen4-35b.md). As a systemd service: `./install-service.sh`
+(settings in `service.env`, from `service.env.example`; tested by `./test-install-service.sh`).
+
 `Qwen/Qwen4-35B-A3B` (model type `qwen4_moe`) is a 35B MoE with ~3B active:
 40 layers, Gated DeltaNet and QSA (Qwen's sparse attention) 3:1, hyper-
 connections, an n-gram per-layer embedding table (PLE, ~20B parameters, read

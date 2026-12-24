@@ -5,3 +5,5 @@ data/
 results/gen_*.json
 results/exec_*.json
 results/runs/
+# per-machine service settings (sglang-qwen4/install-service.sh)
+native/sglang-qwen4/service.env
