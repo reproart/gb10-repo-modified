@@ -490,6 +490,22 @@ python3 ../bench/perf.py --only decode decode-ru decode-en
 WEIGHTS=nvfp4 ./serve.sh                                              #   the BF16 dense layers for the comparison
 ```
 
+Measured 2026-12-24 (NVFP4, one stream, thinking off, `perf.py`), against the same servers without FP8:
+
+| | code | Russian prose | English prose |
+|---|---|---|---|
+| DFlash2 + `FP8_SIDE=1 FP8_DFLASH=1` | **134.2** tok/s (accept 4.5-5.5) | 49.0 (1.6-2.0) | 68.3 (2.0-2.5) |
+| DFlash2, BF16 dense | 114.9 | 42.1 | 55.0 |
+| MTP 3/1/4 + 32K list + `FP8_SIDE=1 FP8_HEAD=1` | 128.8 (3.2-3.5) | **83.0** (1.9-2.6) | **87.2** (2.1-2.3) |
+| MTP 3/1/4 + 32K list, BF16 dense | 93.2 | 61.3 | 63.2 |
+
+- **FP8 gives DFlash2 +17-24%, MTP +35-38%.** MTP gains more: its target head (1 GB a round in
+  BF16) is FP8 too, and its draft layer's projections.
+- **MTP + FP8 is now the best all-round setting:** 83 tok/s Russian and 87 English (the fastest
+  prose on this box), and code within 4% of DFlash2 + FP8.
+- **Quality is not measured yet:** HumanEval with and without FP8 is next, before FP8 becomes a
+  default.
+
 The native profile has the same knob as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
 `../models/qwen4-35b.sh`), off as well; and the same `FP8_*` knobs.
 

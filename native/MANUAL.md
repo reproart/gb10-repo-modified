@@ -69,7 +69,7 @@
 | `sglang-inkling/` | Inkling-2-Mini 26B MoE (3.4B акт., 5.4B с петлёй), картинки, драфт DFlash2 (или встроенный DSpark), SGLang в Docker | ~19 ГиБ | 74,5 код / 39,2 русский | измерена, HumanEval 159/164 |
 | `vllm-inkling/` | та же Inkling-2-Mini, те же веса, vLLM в Docker (для сравнения движков) | те же ~18 ГиБ | 50 код / 20 русский | измерена, HumanEval 98.2% (161/164, с оговорками) |
 | `sglang-gigachat4/` | GigaChat 4 37B MoE (4B акт.), GDN + MLA/DSA, FP8, драфты MTP и DFlash2, русский токенизатор; некоммерческая лицензия; SGLang nightly в Docker | ~41 ГБ | 64,1 код / 46,7 русский (MTP + словарь черновика; русский в токенах Qwen ≈ 53) | измерена, HumanEval 97.0% с размышлениями, 87.8% без |
-| `sglang-qwen4/` | Qwen4 35B MoE (3B акт.), GDN + QSA, n-gram эмбеддинги, картинки и видео, FP8 / NVFP4 / BF16, драфты MTP и DFlash2; SGLang `qwen4` в Docker | ~44 ГиБ (NVFP4) | 83,0 код / 60,5 русский (NVFP4, MTP + словарь); 120,6 код с DFlash2 | измерена скорость, качество не мерили |
+| `sglang-qwen4/` | Qwen4 35B MoE (3B акт.), GDN + QSA, n-gram эмбеддинги, картинки и видео, FP8 / NVFP4 / BF16, драфты MTP и DFlash2; SGLang `qwen4` в Docker | ~44 ГиБ (NVFP4) | 128,8 код / 83,0 русский (NVFP4 + FP8, MTP + словарь); 134,2 код с DFlash2 + FP8 | измерена скорость, качество не мерили |
 | `vllm-ling/` | Ling-3.2-air 124B MoE (5.5B акт.), картинки и видео, эксперты NVFP4 W4A16, vLLM в Docker | ~73 ГиБ | 42.3 с MTP (`SPEC_TOKENS=1`), 22.7 без; 296 суммарно на 24 с MTP | измерена, HumanEval 93.9% без размышлений, 98.2% с ними |
 | `vllm-ernie/` | ERNIE 5.5 Flash Preview 280B MoE (14B акт.), MXFP4 + FP8, DSpark, **на двух Spark**, vLLM 0.32 + vLLM-ERNIE в Docker | ~80 ГиБ на каждом | 84 код / 43 текст у автора рантайма | ещё не запускали |
 | `vllm-flash-ar/` | Qwen3.8-Flash-Next, int4 AutoRound (Intel) + int8 голова + FP8, vLLM в Docker | ~67 + ~49 ГиБ (таблица) | 65.8 (MTP 3), 259 суммарно на 8 | измерена в рецепте, долго в работе |
@@ -975,6 +975,11 @@ DRAFT_VOCAB=ru ./serve.sh        # черновик MTP на русском сп
   `FP8_HEAD=1` (головы, только с MTP), `FP8_DFLASH=1` (MLP драфтера DFlash2).
   По умолчанию выключено; с потерями, проверять HumanEval
   (`./scripts/run-humaneval.sh` в корне репозитория).
+- Замер FP8 (24 декабря, NVFP4, один поток): DFlash2 + `FP8_SIDE=1 FP8_DFLASH=1` —
+  134,2 / 49,0 / 68,3 ток/с (код / русский / английский, +17–24%); MTP 3/1/4 +
+  `FP8_SIDE=1 FP8_HEAD=1` — 128,8 / **83,0** / **87,2** (+35–38%). MTP с FP8 теперь
+  лучший вариант для всего: самый быстрый текст на этой машине и код почти как у
+  DFlash2. Качество (HumanEval) ещё не мерили.
 
 ### 4.11g. Qwen4 35B-A3B без Docker (SGLang 1.0.1)
 
