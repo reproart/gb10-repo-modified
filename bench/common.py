@@ -8,8 +8,8 @@ one command shape measures any server:
 
 Env:
   GB10_BASE_URL  OpenAI-compatible API root INCLUDING /v1
-                 (default http://127.0.0.1:8000/v1, the SparkStation gateway;
-                 the standalone SGLang server is :8888)
+                 (default: the first of :8000, the SparkStation gateway, and
+                 :8888, a standalone server, that answers)
   GB10_MODEL     served model name; unset -> read from GB10_BASE_URL/models
                  ("default" if the server lists it, else the first entry)
   GB10_API_KEY   bearer token (default dummy-key, SparkStation's default)
@@ -56,8 +56,32 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
-BASE_URL = os.environ.get("GB10_BASE_URL", "http://127.0.0.1:8000/v1").rstrip("/")
 API_KEY = os.environ.get("GB10_API_KEY", "dummy-key")
+
+# Local ports tried in order when GB10_BASE_URL is not set: 8000 (the SparkStation
+# gateway) and 8888 (a standalone server, native/*/serve.sh).
+DEFAULT_PORTS = (8000, 8888)
+
+
+def _base_url():
+    if os.environ.get("GB10_BASE_URL"):
+        return os.environ["GB10_BASE_URL"].rstrip("/")
+    for port in DEFAULT_PORTS:
+        url = f"http://127.0.0.1:{port}/v1"
+        try:
+            urllib.request.urlopen(f"{url}/models", timeout=3).close()
+        except urllib.error.HTTPError:      # it answered (401 without the key): a server
+            pass
+        except OSError:                     # refused / unreachable: try the next port
+            continue
+        if port != DEFAULT_PORTS[0]:
+            print(f"(GB10_BASE_URL not set and nothing on :{DEFAULT_PORTS[0]}: using {url})",
+                  file=sys.stderr)
+        return url
+    return f"http://127.0.0.1:{DEFAULT_PORTS[0]}/v1"
+
+
+BASE_URL = _base_url()
 
 CHAT_URL = f"{BASE_URL}/chat/completions"
 SERVER_ROOT = BASE_URL[:-3] if BASE_URL.endswith("/v1") else BASE_URL
@@ -92,9 +116,8 @@ def _model():
         ids = [m["id"] for m in json.loads(_get(f"{BASE_URL}/models"))["data"]]
     except Exception as e:  # noqa: BLE001 - report the actual cause
         raise SystemExit(f"cannot read {BASE_URL}/models ({e}); is the server up, "
-                         f"is GB10_API_KEY right? Or set GB10_MODEL explicitly. A standalone "
-                         f"server (native/*/serve.sh) listens on :8888: "
-                         f"GB10_BASE_URL=http://127.0.0.1:8888/v1") from None
+                         f"is GB10_API_KEY right? Or set GB10_MODEL explicitly. Nothing answered on "
+                         f":8000 or :8888; set GB10_BASE_URL for another port.") from None
     if not ids:
         raise SystemExit(f"{BASE_URL}/models lists no models; set GB10_MODEL explicitly.")
     return "default" if "default" in ids else ids[0]
