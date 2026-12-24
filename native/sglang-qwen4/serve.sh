@@ -161,6 +161,7 @@ for i in "${!lora_paths[@]}"; do
 done
 
 envs=(MAX_JOBS=4 HF_HUB_OFFLINE=1)
+[ "$ARCH_ENV" = 1 ] && envs+=(TORCH_CUDA_ARCH_LIST=12.1a FLASHINFER_CUDA_ARCH_LIST=12.1a CUTE_DSL_ARCH=sm_121a)
 # shellcheck disable=SC2206  # EXTRA_ENV is a NAME=value list, split on purpose
 extra_env=($EXTRA_ENV)
 for e in "${extra_env[@]}"; do
@@ -201,6 +202,7 @@ fi
 patches=()
 [ "${#lora_paths[@]}" -gt 0 ] && [ "$LORA_PATCH" = 1 ] && patches+=(sglang_qwen4_lora.py)
 [ -n "$ablate_file" ] && patches+=(sglang_qwen4_ablate_hook.py)
+[ "$IMAGE_FIX" = 1 ] && [ "$MULTIMODAL" = 1 ] && patches+=(sglang_qwen_image_alias.py)
 [ "${#patches[@]}" -gt 0 ] && docker_args+=(-v "$Q4_ROOT/patches:/gb10-patches:ro" -e "GB10_PATCHES=${patches[*]}")
 [ -n "$vocab_file" ] && docker_args+=(-v "$(dirname "$vocab_file"):$(dirname "$vocab_file"):ro" -e "GB10_DRAFT_VOCAB=$vocab_file")
 docker_args+=(--entrypoint bash)
@@ -251,6 +253,14 @@ fi
 [ -n "$CONTEXT_LENGTH" ] && args+=(--context-length "$CONTEXT_LENGTH")
 [ -n "$PREFILL_DECODE_INTERVAL" ] && [ "$PREFILL_DECODE_INTERVAL" != 0 ] && args+=(--prefill-decode-interval "$PREFILL_DECODE_INTERVAL")
 [ -n "$CHUNKED_PREFILL" ] && args+=(--chunked-prefill-size "$CHUNKED_PREFILL")
+# sojufx's flags (config.sh)
+[ "$REPLAYSSM" = 1 ] && [ "$STRATEGY" != off ] && args+=(--enable-linear-replayssm-spec)
+[ -n "$MAMBA_TRACK" ] && args+=(--mamba-track-interval "$MAMBA_TRACK")
+[ -n "$CACHE_LEVEL" ] && args+=(--hybrid-cache-checkpoints-level "$CACHE_LEVEL")
+[ "$CACHE_REPORT" = 1 ] && args+=(--enable-cache-report)
+[ "$SLEEP_ON_IDLE" = 1 ] && args+=(--sleep-on-idle)
+[ "$STRICT_THINKING" = 1 ] && args+=(--enable-strict-thinking)
+[ -n "$CUDA_GRAPH_BS" ] && args+=(--cuda-graph-max-bs-decode "$CUDA_GRAPH_BS")
 [ -n "$API_KEY" ] && args+=(--api-key "$API_KEY")
 # shellcheck disable=SC2206  # EXTRA_ARGS is a flag list, split on purpose
 [ -n "$EXTRA_ARGS" ] && args+=($EXTRA_ARGS)
@@ -264,6 +274,9 @@ echo "image   $ref"
 echo "model   $MODEL_DIR ($WEIGHTS; revision $(head -1 "$MODEL_DIR/.cache/huggingface/download/config.json.metadata" 2>/dev/null || echo unknown))"
 echo "serve   $spec, mem $MEM_FRACTION, ctx ${CONTEXT_LENGTH:-model default}, running ${MAX_RUNNING:-SGLang default}," \
   "images/video $([ "$MULTIMODAL" = 1 ] && echo on || echo off)"
+echo "flags   replayssm $([ "$REPLAYSSM" = 1 ] && [ "$STRATEGY" != off ] && echo on || echo off)," \
+  "GDN checkpoints every ${MAMBA_TRACK:-SGLang default} (level ${CACHE_LEVEL:-SGLang default})," \
+  "sleep-on-idle $SLEEP_ON_IDLE, strict thinking $STRICT_THINKING, arch env $ARCH_ENV, <image> fix $([ "$IMAGE_FIX" = 1 ] && [ "$MULTIMODAL" = 1 ] && echo on || echo off)"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
 for p in "${lora_paths[@]}"; do echo "lora    \"$SERVED_MODEL_NAME:${p%%=*}\" <- ${p#*=}"; done
 [ -n "$ablate_file" ] && echo "ablate  $ablate_file, alpha $ABLATE_ALPHA (log: GB10_ABLATE ... edited N attention writers, M routed experts)"

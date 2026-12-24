@@ -12,7 +12,8 @@ Three checkpoints fit a Spark:
 | `nvfp4` | `RadixArk/Qwen4-35B-A3B-NVFP4` | ~44 GiB | in GPU memory (`--no-ple-offload-embedding`) | 0.65 |
 | `bf16` | `Qwen/Qwen4-35B-A3B` | ~106 GiB | ~38 GiB mapped from NVMe (`--ple-offload-backend file`) | 0.70 |
 
-The model is not in an SGLang release or in main (2026-12-04); SGLang's
+SGLang 1.0.1 (2026-12-22) is the first release with the model (`../models/qwen4-35b.sh` runs it
+natively). On 2026-12-04 it was in no release or main; SGLang's
 cookbook names `lmsysorg/sglang:qwen4` (multi-arch) and gives a DGX Spark
 recipe. This directory runs that image, pinned by digest in `image.lock`
 (`a574b8c4d271...`, pushed 2026-12-04 02:08 UTC), with the recipe as knobs,
@@ -20,7 +21,7 @@ as `../sglang-inkling/` and `../sglang-gigachat4/` run theirs.
 
 ```bash
 ../scripts/mem-prep.sh idle && hf download Qwen/Qwen4-35B-A3B-FP8 \
-  --revision 4d35041fcd017a5608bd83bb65388757919d029c \
+  --revision 96ea0a8503cae69ab63ba4710bce595e50d2998e \
   --local-dir /models/Qwen/Qwen4-35B-A3B-FP8
 ./pull.sh                        # the container (~16 GB compressed), the digest in image.lock
 ./serve.sh                       # FP8, MTP + the ru draft vocabulary; http://<host>:8888/v1, "qwen4-35b"
@@ -99,11 +100,11 @@ WEIGHTS=nvfp4 STRATEGY=dflash2 ./serve.sh
 ### The NVFP4 checkpoint
 
 `RadixArk/Qwen4-35B-A3B-NVFP4` (Apache-2.0, a quantized derivative of Qwen's
-release), at the revision this directory was written against:
+release), at b5e5f103 (2026-12-07, with Qwen's updated MTP head; the first release was 7d83fac):
 
 ```bash
 ../scripts/mem-prep.sh idle && hf download RadixArk/Qwen4-35B-A3B-NVFP4 \
-  --revision 7d83fac3c8f038eebf69d6373e332853fb5001a7 \
+  --revision b5e5f103d0413640b83981af5b9cb932fd0e6d53 \
   --local-dir /models/RadixArk/Qwen4-35B-A3B-NVFP4
 WEIGHTS=nvfp4 ./serve.sh
 ```
@@ -307,9 +308,57 @@ Not measured here yet:
 - the MTP draft's acceptance on the edited model (the draft is not edited);
 - the load time the edit adds (26 × 256 expert matrices).
 
+## sojufx's flags, and the next measurement (2026-12-24)
+
+[sojufx's recipe](https://github.com/sojufx/Qwen4-35B-A3B-NVFP4-DGX-Spark-Recipe) (Apache-2.0) runs
+this image's SGLang build (0.5.24.dev1+gcd1dc28) on RadixArk's NVFP4 with the DFlash2 draft.
+They report, with sparkDash, one stream, 400 tokens, thinking off:
+
+| | code | English prose |
+|---|---|---|
+| `lossless`: stock image, no patches | 182 tok/s | 79 |
+| `fastest`: MXFP8 dense layers and head, patches | 259 tok/s | 120 |
+| here, FP8 (above, `perf.py`) | 91 (DFlash2) | 51 (MTP) |
+
+The benchmarks differ, but not by 2x. What `lossless` adds over this directory, each now a knob
+(`config.sh`), on by default:
+- **`REPLAYSSM`** (`--enable-linear-replayssm-spec`): GDN verify by replaying a window of inputs
+  instead of a state snapshot per draft position; there +12% code / +16% prose at 4 streams;
+- **`MAMBA_TRACK=1024`, `CACHE_LEVEL=3`**: GDN checkpoints for the prefix cache every 1024 tokens
+  (SGLang 256 cost them ~7% prose decode) and at prefill chunk boundaries; agent turns reuse
+  their history (48K tokens: TTFT 11.5 s -> 0.12 s);
+- **`CACHE_REPORT`, `SLEEP_ON_IDLE`, `STRICT_THINKING`**: `cached_tokens` in the usage, no
+  busy-polling core between requests, per-request thinking budgets enforced;
+- **`ARCH_ENV`**: 12.1a for the kernels compiled at first use;
+- **`IMAGE_FIX`**: the text `<image>` in a chat no longer counts as an image
+  (`patches/sglang_qwen_image_alias.py`, our own, after their `sglang_image_fix.py`).
+
+The rest of their gain is the weights: NVFP4 experts read half the bytes of FP8. `fastest`
+(MXFP8 conversion of the dense layers, patched SGLang files) is not taken over.
+
+**The MTP head changed.** Qwen updated the MTP weights on 2026-12-07/08 ("1207"), with the chat
+template and the encoder, in the FP8 and the NVFP4 repositories. The measurements above ran the
+first releases. The pins are now FP8 `96ea0a85`, NVFP4 `b5e5f103`, DFlash2 `162f0a55` (its
+weights are unchanged). `hf download` at the new revision over an older directory fetches only the
+changed files.
+
+```bash
+../scripts/mem-prep.sh idle
+hf download RadixArk/Qwen4-35B-A3B-NVFP4 --revision b5e5f103d0413640b83981af5b9cb932fd0e6d53 --local-dir /models/RadixArk/Qwen4-35B-A3B-NVFP4
+hf download RadixArk/Qwen4-35B-A3B-Dflash2 --revision 162f0a55c9d0649a91eaf7d4514df15f6c5c95c8 --local-dir /models/RadixArk/Qwen4-35B-A3B-Dflash2
+hf download Qwen/Qwen4-35B-A3B-FP8 --revision 96ea0a8503cae69ab63ba4710bce595e50d2998e --local-dir /models/Qwen/Qwen4-35B-A3B-FP8
+./test-lane.sh                                          # serve.sh against stubs (11 checks)
+WEIGHTS=nvfp4 STRATEGY=dflash2 ./serve.sh               # sojufx's lossless setup
+python3 ../bench/perf.py --only decode decode-ru decode-en
+WEIGHTS=nvfp4 ./serve.sh                                # NVFP4, MTP with the new head
+WEIGHTS=nvfp4 STRATEGY=dflash2 REPLAYSSM=0 ./serve.sh   # what ReplaySSM gives here
+```
+
+The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
+
 ## Unknowns
 
-- NVFP4 and BF16 weights and HumanEval on this box (FP8 runs).
+- NVFP4 and BF16 weights and HumanEval on this box (FP8 runs), and the new MTP head.
 - LoRA with the DFlash2 draft (MTP works, above).
 - Whether a DFlash2 draft trained on Russian answers (SpecForge, from Qwen4's
   own outputs) closes the prose gap: RadixArk's accepts 1.6 on Russian, 5.1

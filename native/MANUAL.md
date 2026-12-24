@@ -29,8 +29,8 @@
 - **vLLM в Docker** (`vllm-ling/`) — Ling-3.2-air (NVFP4 W4A16).
 - **SGLang в Docker** (`sglang-gigachat4/`) — GigaChat 4 37B-A4B от Сбера:
   модель есть в main SGLang, но не в релизе, поэтому ночной образ LMSYS.
-- **SGLang в Docker** (`sglang-qwen4/`) — Qwen4 35B-A3B: модели нет ни в
-  релизе, ни в main SGLang, поэтому образ LMSYS `qwen4` из кукбука.
+- **SGLang в Docker** (`sglang-qwen4/`) — Qwen4 35B-A3B на образе LMSYS
+  `qwen4` из кукбука; та же модель нативно на SGLang 1.0.1 — профиль `qwen4-35b`.
 - **vLLM в Docker на двух Spark** (`vllm-ernie/`) — ERNIE 5.5 Flash Preview, с рантаймом jjang-ai или без.
 - **vLLM в Docker** (`vllm-flash-ar/`) — Flash-Next в int4 AutoRound от Intel
   (рецепт blazux → Saren-Arterius, ваша копия).
@@ -869,7 +869,7 @@ MoE на 35B параметров, из них ~3B активных: 40 слоё
 ```bash
 cd sglang-qwen4
 ../scripts/mem-prep.sh idle && $HF download Qwen/Qwen4-35B-A3B-FP8 \
-  --revision 4d35041fcd017a5608bd83bb65388757919d029c \
+  --revision 96ea0a8503cae69ab63ba4710bce595e50d2998e \
   --local-dir /models/Qwen/Qwen4-35B-A3B-FP8
 ./pull.sh                        # образ (~16 ГБ), дайджест уже в image.lock
 ./serve.sh                       # FP8, драфт MTP (NEXTN 2/1/3); Ctrl-C останавливает
@@ -879,7 +879,7 @@ DRAFT_VOCAB=ru ./serve.sh        # черновик MTP на русском сп
 
 - Веса (`WEIGHTS`): `fp8` (~56 ГиБ, по умолчанию), `nvfp4` от RadixArk
   (~44 ГиБ, таблица PLE в памяти GPU), `bf16` (~106 ГиБ, таблица читается с
-  NVMe). NVFP4 (ревизия `7d83fac3...`, команда скачивания — в README линии):
+  NVMe). NVFP4 (ревизия `b5e5f103...`, команда скачивания — в README линии):
   в 4 битах только маршрутизируемые эксперты, таблица PLE в FP8, остальное
   (внимание, общий эксперт, MTP, зрение) в BF16; по карточке на GB300 качество
   вровень с BF16, на GB10 не проверяли. Доля памяти берётся из кукбука: 0.60 / 0.65 / 0.70 (FP8 с DFlash2 —
@@ -939,6 +939,48 @@ DRAFT_VOCAB=ru ./serve.sh        # черновик MTP на русском сп
   в FP4; теперь по умолчанию BF16 (`KV_DTYPE=bf16`: у Qwen4 KV и так ~20 КБ на
   токен, 4 бита почти ничего не экономят), `KV_DTYPE=auto` — выбор образа,
   `fp8_e4m3` — вдвое меньше (не проверяли).
+
+- Флаги из рецепта sojufx (24 декабря; там на NVFP4 + DFlash2 на том же образе
+  182 ток/с на коде и 79 на английском тексте, один поток): ReplaySSM-проверка
+  черновика (`REPLAYSSM`), чекпойнты состояния GDN для кэша префиксов раз в 1024
+  токена и на границах кусков префилла (`MAMBA_TRACK`, `CACHE_LEVEL`), отчёт о
+  кэше, сон планировщика без запросов (`SLEEP_ON_IDLE`), строгий бюджет
+  размышлений (`STRICT_THINKING`), окружение 12.1a для JIT (`ARCH_ENV`) и наш
+  патч, после которого текст `<image>` в чате больше не считается картинкой
+  (`IMAGE_FIX`). Всё включено по умолчанию, `0` выключает; `./test-lane.sh`
+  проверяет команду на заглушках.
+- Голова MTP обновилась: Qwen 7–8 декабря выложил новые веса MTP («1207»),
+  шаблон и кодировщик, в FP8 и NVFP4. Замеры выше — на старой голове.
+  Закрепление теперь FP8 `96ea0a85`, NVFP4 `b5e5f103`, DFlash2 `162f0a55`
+  (команды скачивания — в README линии; поверх старой папки докачиваются
+  только изменённые файлы). Следующий замер: `WEIGHTS=nvfp4 STRATEGY=dflash2`.
+
+### 4.11g. Qwen4 35B-A3B без Docker (SGLang 1.0.1)
+
+SGLang 1.0.1 (22 декабря) — первый релиз с Qwen4, в его кукбуке есть DGX
+Spark. Профиль `models/qwen4-35b.sh` ставит его нативно, как остальные
+профили, в свой venv; папки с весами те же, что у Docker-линии.
+
+```bash
+scripts/test-qwen4-profile.sh       # профиль на заглушках
+./serve.sh qwen4-35b install        # SGLang 1.0.1 в venv-sglang-1.0.1
+./serve.sh qwen4-35b                # NVFP4 + DFlash2 с флагами sojufx; "qwen4-35b" на :8888
+STRATEGY=mtp ./serve.sh qwen4-35b   # MTP со своим словарём черновика на 32K
+python3 bench/perf.py --only decode decode-ru decode-en
+```
+
+- По умолчанию NVFP4 от RadixArk (с новой головой MTP) и драфт DFlash2;
+  `WEIGHTS=fp8`, `STRATEGY=mtp|off`, те же ручки флагов, что у Docker-линии;
+  `LORA="имя=/путь"` (патч размерностей LoRA — import-хук `patches/gb10_qwen4.py`).
+- CUDA: 1.0.1 стоит на PyTorch 2.15 для CUDA 13.4, а тому нужен nvJitLink
+  не ниже 13.2, поэтому этот профиль ставится без удержания CUDA 13.0 и с
+  индексом cu134. Драйвер остаётся 580 (CUDA 13.0): PyTorch на CUDA 13.4 на
+  нём уже работал (`vllm-ling/`), JIT-ядра собираются nvcc 13.0 с хоста.
+  Упасть может код, который компилируется в PTX новее драйвера
+  (`cudaErrorUnsupportedPtxVersion`): это покажет первый запуск.
+- Набор пакетов разрешается для aarch64 / Python 3.12 (torch 2.15.0+cu134,
+  sglang-kernel 0.4.12 с sm_121a, flashinfer 0.7.7). На Spark ещё не запускали;
+  lock-файл пишется при первой установке, коммитить после успешного запуска.
 
 ### 4.12. DeepSeek-V4.1-Flash-1017 на двух Spark (TensorFold)
 

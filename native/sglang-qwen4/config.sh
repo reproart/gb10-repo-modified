@@ -30,17 +30,21 @@ MEM_PREP="${MEM_PREP:-1}"
 #          --mem-fraction-static 0.60 (0.65 with DFlash2)
 #   nvfp4  RadixArk/Qwen4-35B-A3B-NVFP4 (46.9 GB = ~44 GiB: routed experts
 #          NVFP4 W4A4, PLE table FP8, the rest BF16 incl. MTP and vision;
-#          ModelOpt 0.48, validated on GB300 only; PLE in GPU memory,
-#          --no-ple-offload-embedding), 0.65. Revision written against:
+#          ModelOpt 0.48; PLE in GPU memory, --no-ple-offload-embedding), 0.65.
+#          Revision: b5e5f103 (2026-12-07), Qwen's updated MTP weights ("1207",
+#          shards 10-11), chat template and encoder; the first release 7d83fac
+#          (2026-12-03) has the old MTP head:
 #            hf download RadixArk/Qwen4-35B-A3B-NVFP4 \
-#              --revision 7d83fac3c8f038eebf69d6373e332853fb5001a7 \
+#              --revision b5e5f103d0413640b83981af5b9cb932fd0e6d53 \
 #              --local-dir /models/RadixArk/Qwen4-35B-A3B-NVFP4
 #   bf16   Qwen/Qwen4-35B-A3B (~106 GiB, PLE ~38 GiB mapped from NVMe,
 #          --ple-offload-backend file), 0.70
-# Download the one you serve, e.g. (revision as written against):
+# Download the one you serve, e.g. FP8 at 96ea0a85 (2026-12-08: Qwen's updated
+# MTP weights "1207"; the measurements of 2026-12-04 ran 4d35041, the old head):
 #   ../scripts/mem-prep.sh idle && hf download Qwen/Qwen4-35B-A3B-FP8 \
-#     --revision 4d35041fcd017a5608bd83bb65388757919d029c \
+#     --revision 96ea0a8503cae69ab63ba4710bce595e50d2998e \
 #     --local-dir /models/Qwen/Qwen4-35B-A3B-FP8
+# Over an older download, the same command fetches only the files that changed.
 # Apache-2.0. Mounted at the same path, read-only.
 WEIGHTS="${WEIGHTS:-fp8}"
 case "$WEIGHTS" in
@@ -64,8 +68,10 @@ SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-qwen4-35b}"
 #            the head accepts ~2 tokens a round there, a third step is mostly
 #            wasted; MTP_STEPS=3 MTP_DRAFT_TOKENS=4 for the cookbook's)
 #   dflash2  RadixArk/Qwen4-35B-A3B-Dflash2 (block 8, BF16 draft KV, block
-#            verification); fp8 / nvfp4 only. Once:
-#              hf download RadixArk/Qwen4-35B-A3B-Dflash2 --local-dir /models/RadixArk/Qwen4-35B-A3B-Dflash2
+#            verification); fp8 / nvfp4 only. Once (weights unchanged since
+#            the first commit):
+#              hf download RadixArk/Qwen4-35B-A3B-Dflash2 --revision 162f0a55c9d0649a91eaf7d4514df15f6c5c95c8 \
+#                --local-dir /models/RadixArk/Qwen4-35B-A3B-Dflash2
 #   off      plain decode
 STRATEGY="${STRATEGY:-mtp}"
 MTP_STEPS="${MTP_STEPS:-2}"
@@ -186,6 +192,44 @@ CHUNKED_PREFILL="${CHUNKED_PREFILL:-}"
 MULTIMODAL="${MULTIMODAL:-1}"
 REASONING_PARSER="${REASONING_PARSER-qwen4}"
 TOOL_CALL_PARSER="${TOOL_CALL_PARSER-qwen4}"
+
+# sojufx's flags (github.com/sojufx/Qwen4-35B-A3B-NVFP4-DGX-Spark-Recipe, Apache-2.0;
+# measured there on this image's SGLang build, NVFP4 + DFlash2: 182 tok/s code, 79
+# English prose, one stream, sparkDash). Each one a knob, on by default; 0 = off.
+# REPLAYSSM: --enable-linear-replayssm-spec, the GDN layers verify drafted tokens
+#   by replaying a short window of inputs instead of a state snapshot per draft
+#   position. There: +5% code / -4% prose at 1 stream, +12% / +16% at 4.
+REPLAYSSM="${REPLAYSSM:-1}"
+# The prefix (radix) cache, on in SGLang by default; for an agent's next turn
+# only the new part is processed (there: 48K-token history, TTFT 11.5 s -> 0.12 s).
+# MAMBA_TRACK: --mamba-track-interval, GDN state checkpoints every N tokens
+#   (SGLang 256; there 256 cost ~7% prose decode at 1 stream, 1024 nothing).
+# CACHE_LEVEL: --hybrid-cache-checkpoints-level, 3 also checkpoints the GDN state
+#   at prefill chunk boundaries, so an identical resend is reused (SGLang 2).
+# Empty = SGLang's own.
+MAMBA_TRACK="${MAMBA_TRACK-1024}"
+CACHE_LEVEL="${CACHE_LEVEL-3}"
+# CACHE_REPORT: --enable-cache-report, usage.prompt_tokens_details.cached_tokens.
+CACHE_REPORT="${CACHE_REPORT:-1}"
+# SLEEP_ON_IDLE: --sleep-on-idle, the scheduler stops busy-polling a CPU core
+#   between requests (there: ~100% -> ~2% of a core, no decode loss measured).
+SLEEP_ON_IDLE="${SLEEP_ON_IDLE:-1}"
+# STRICT_THINKING: --enable-strict-thinking, so a per-request thinking budget
+#   ("custom_params": {"thinking_budget": N}) is enforced; without it SGLang
+#   ignores the budget. Requests without one are not capped.
+STRICT_THINKING="${STRICT_THINKING:-1}"
+# ARCH_ENV: TORCH_CUDA_ARCH_LIST / FLASHINFER_CUDA_ARCH_LIST 12.1a and
+#   CUTE_DSL_ARCH sm_121a for the kernels compiled at first use.
+ARCH_ENV="${ARCH_ENV:-1}"
+# IMAGE_FIX: SGLang's Qwen VL processor also takes the literal text "<image>"
+#   (a legacy /generate sentinel) for an image; a chat that ever contains it (an
+#   SVG, HTML, docs) then has more placeholders than images, and the next
+#   request with a real image fails with HTTP 400. patches/sglang_qwen_image_alias.py
+#   drops that alternative (real images use Qwen's vision tokens). Our own
+#   patch, after sojufx's scripts/sglang_image_fix.py. With MULTIMODAL=1 only.
+IMAGE_FIX="${IMAGE_FIX:-1}"
+# CUDA_GRAPH_BS: --cuda-graph-max-bs-decode (sojufx: = MAX_RUNNING, 4); empty = SGLang's.
+CUDA_GRAPH_BS="${CUDA_GRAPH_BS:-}"
 
 MIN_FREE_GIB="${MIN_FREE_GIB:-}"
 EXTRA_ARGS="${EXTRA_ARGS:-}"

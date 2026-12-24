@@ -546,7 +546,7 @@ flags only that model takes. Everything else (checks, environment, the flags
 all models share, the service, the manifest) is common.
 
 ```bash
-ls models/                        # daisyrose-27b  gemma4-31b  ling-3.0-flash(-vl)  meerkat-triz  mimo-v2.6-flash  ornith-1.5-35b  qwen3.8-27b(-single,-longctx,-throughput,-dspark,-ablated)  qwen3.8-flash-next(-abliterated,-ablated)  zen6
+ls models/                        # daisyrose-27b  gemma4-31b  ling-3.0-flash(-vl)  meerkat-triz  mimo-v2.6-flash  ornith-1.5-35b  qwen3.8-27b(-single,-longctx,-throughput,-dspark,-ablated)  qwen3.8-flash-next(-abliterated,-ablated)  qwen4-35b  zen6
 ./serve.sh gemma4-31b             # serve it
 ./serve.sh gemma4-31b install     # its SGLang version, if it differs
 ./serve.sh gemma4-31b manifest
@@ -775,6 +775,36 @@ W4A4 NVFP4, and a delta computed from the BF16 weights does not cancel what
 the FP4 GEMM wrote. Abliterate with `ABLATE=1`; it composes with `LORA=` for
 other adapters.
 
+### Qwen4-35B-A3B on SGLang 1.0.1
+
+`models/qwen4-35b.sh` serves Qwen4-35B-A3B natively on SGLang 1.0.1 (2026-12-22), the first
+release with the model. The Docker lane on the day-0 image is
+[`sglang-qwen4/`](sglang-qwen4/README.md); the weights directories are the same.
+
+```bash
+scripts/test-qwen4-profile.sh       # the profile against stubs (13 checks)
+./serve.sh qwen4-35b install        # SGLang 1.0.1 into venv-sglang-1.0.1
+./serve.sh qwen4-35b                # NVFP4 + DFlash2, sojufx's flags; "qwen4-35b" on :8888
+STRATEGY=mtp ./serve.sh qwen4-35b   # the MTP head with Qwen4's 32K draft vocabulary
+python3 bench/perf.py --only decode decode-ru decode-en
+```
+
+- **Defaults:** RadixArk's NVFP4 (`b5e5f103`, with Qwen's updated MTP head) and the DFlash2 draft,
+  as in [sojufx's recipe](https://github.com/sojufx/Qwen4-35B-A3B-NVFP4-DGX-Spark-Recipe)
+  (182 tok/s code there). Their stock flags (ReplaySSM verify, GDN checkpoints every 1024 tokens
+  at level 3, sleep on idle, strict thinking budgets, the 12.1a arch environment) are knobs, on
+  by default. `WEIGHTS=fp8`, `STRATEGY=mtp|off`.
+- **CUDA:** 1.0.1 needs PyTorch 2.15 for CUDA 13.4, which needs nvJitLink 13.2+, so this profile
+  installs without the CUDA 13.0 hold (`SGLANG_CONSTRAINTS` empty, the cu134 index added). The
+  driver stays 580 (CUDA 13.0). A CUDA 13.4 PyTorch ran on it in `vllm-ling/`; JIT kernels use the
+  host's CUDA 13.0 nvcc. What can still fail is PTX compiled at run time for a newer CUDA
+  (`cudaErrorUnsupportedPtxVersion`). The first boot will show it.
+- **Patches** (`patches/gb10_qwen4.py`, import hooks): LoRA dimensions for the Qwen4 class
+  (1.0.1 still lacks them; `LORA=name=DIR`), and the text `<image>` no longer counts as an image.
+- Resolved here for aarch64 / Python 3.12 (210 packages; torch 2.15.0+cu134, sglang-kernel
+  0.4.12 with sm_121a, flashinfer 0.7.7). Not run on a Spark yet. The lock is written on the
+  first install; commit it once it serves.
+
 ### Ornith 1.5 35B-A3B
 
 [`models/ornith-1.5-35b.sh`](models/ornith-1.5-35b.sh): a Qwen3.5-35B-A3B
@@ -982,7 +1012,9 @@ or BF16 weights (`WEIGHTS`), the MTP head or RadixArk's DFlash2 draft
 (`STRATEGY`). Its tokenizer is Flash-Next's, so `DRAFT_VOCAB=ru|en` reuses
 Flash-Next's draft lists, `ru` by default. Measured (FP8, MTP + `ru` list,
 one stream): 65.4 tok/s code, 46.7 Russian prose, 48.7 English prose; the
-list alone is +20-26%. `train/` holds the LoRA training probe for it
+list alone is +20-26%. sojufx's flags are knobs there now (on by default), and
+the pins moved to Qwen's updated MTP head; NVFP4 + DFlash2 is the next
+measurement. The same model natively on SGLang 1.0.1: `models/qwen4-35b.sh`. `train/` holds the LoRA training probe for it
 (`train/probe.sh`: transformers 5.26 on the FP8 checkpoint, PEFT on attention
 and GDN, memory and speed per sequence length).
 
@@ -1257,7 +1289,7 @@ serve.sh       the launcher: machine knobs, profile choice; also `install` and `
 models/        one profile per model: qwen3.8-27b.sh (this README), its
                variants -single, -longctx, -throughput and -dspark,
                gemma4-31b.sh, qwen3.8-flash-next.sh (+ -abliterated),
-               ornith-1.5-35b.sh
+               ornith-1.5-35b.sh, qwen4-35b.sh (SGLang 1.0.1)
 patches/       gb10_ple_mmap.py (+ its kernel): Flash-Next's n-gram table read
                in place · gb10_marlin_lean.py: leaner Marlin repack at load ·
                gb10_fp8_side.py: BF16 side layers and lm_heads to FP8 Marlin ·
@@ -1268,9 +1300,11 @@ patches/       gb10_ple_mmap.py (+ its kernel): Flash-Next's n-gram table read
                bench_sglang_gb10_gpu.py: GPU bench of the HC mix and side layers ·
                gb10_nvfp4_scales.py: per-shard NVFP4 scales on Marlin ·
                gb10_tool_fences.py: tool-call markers in code blocks stay text (qwen3_coder) ·
+               gb10_qwen4.py: Qwen4's LoRA dims, the text <image> not an image ·
                sitecustomize.py (loads them) · test_*.py (CPU)
 scripts/       00-check-host · 01-install · serve-sglang · install-service · host-tuning (+ test-host-tuning)
                mem-prep (+ test-mem-prep): memory before a start, no copies beside GPU work
+               test-qwen4-profile: models/qwen4-35b.sh against stubs
                mem-watch: a line a minute on what holds the memory (for earlyoom kills)
                build-manifest · lib/config.sh (shared defaults)
 requirements/  one lock per SGLang version (sglang-<ver>-<arch>-py<py>.txt) · constraints-cuda130.txt
