@@ -311,7 +311,7 @@ a model server's CUDA allocations, in nobody's RSS) and the process list who.
 run lost its engine to earlyoom with 1015 MiB available and 6 GiB of swap in
 use; nothing else was running that anyone knew of.
 
-Every server here (`./serve.sh`, `vllm-b12x/`, `sglang-inkling/`, `vllm-inkling/`, `vllm-ling/`, `vllm-ernie/`, `vllm-flash-ar/`, `vllm-nemochonk/`, `tensorfold-dsv41/`,
+Every server here (`./serve.sh`, `vllm-b12x/`, `sglang-inkling/`, `vllm-inkling/`, `vllm-ling/`, `vllm-ernie/`, `vllm-flash-ar/`, `vllm-nemochonk/`, `vllm-muse-glimmer/`, `tensorfold-dsv41/`,
 `vllm-dsv41/`, `tensorfold-glm53/`, `llamacpp/`) now runs `mem-prep.sh prep`
 before it starts, on both nodes for the pairs: with the GPU idle, it drops
 the page cache and compacts free memory, and prints a line with how much is
@@ -330,7 +330,7 @@ on it. It is a one-off before a start: `vm.compaction_proactiveness=0`
 (background compaction while serving) stays.
 
 The downloads, image pulls and copies (`tensorfold-dsv41/download.sh` and
-`build.sh`, `vllm-dsv41/pull.sh`, `vllm-b12x/pull.sh`, `sglang-inkling/pull.sh`, `sglang-gigachat4/pull.sh`, `sglang-qwen4/pull.sh`, `vllm-inkling/pull.sh`, `vllm-ling/pull.sh`, `vllm-nemochonk/setup.sh`, `vllm-ernie/build.sh`,
+`build.sh`, `vllm-dsv41/pull.sh`, `vllm-b12x/pull.sh`, `sglang-inkling/pull.sh`, `sglang-gigachat4/pull.sh`, `sglang-qwen4/pull.sh`, `vllm-inkling/pull.sh`, `vllm-ling/pull.sh`, `vllm-nemochonk/setup.sh`, `vllm-muse-glimmer/pull.sh` and `fetch.sh`, `vllm-ernie/build.sh`,
 `vllm-flash-ar/build.sh`, `download.sh` and `prepare.sh`,
 `tensorfold-glm53/setup.sh`, `./serve.sh install`, `llamacpp/build.sh`)
 refuse while anything runs on a GPU of a node they touch: their Spark
@@ -1013,6 +1013,26 @@ switched off:
 
 Russian prose and quality are not measured yet. `bench/` now falls back to a top-level
 `reasoning_effort` when a server refuses `chat_template_kwargs`, as this one does.
+
+## Muse Glimmer 1.5 30B NVFP4 on vLLM, with LoRA: `vllm-muse-glimmer/`
+
+[`vllm-muse-glimmer/`](vllm-muse-glimmer/README.md) serves
+`meta-models/Muse-Glimmer-1.5-30B-NVFP4`:
+- Meta's dense 30B, QAD NVFP4, 17.4 GB;
+- the DFlash-2 drafter, 1M context, images and video, Apache-2.0.
+
+It runs as vLLM's official DGX Spark recipe does, in the `muse-glimmer-15` image pinned in
+`image.lock`, with pinned weights. On top of that, LoRA adapters on the unchanged official
+weights (`LORAS`, runtime loading with `LORA_RUNTIME=1`).
+
+The default adapter is grumd0's rank-1 LoRA that applies OpenUncensored's
+abliteration to the NVFP4 weights (7.5 MB; KLD 0.008; refusals 100 → 6 of 100 by its card).
+Its tensors were recomputed here from the edit file and Meta's weights (layers 0, 27, 51:
+relative difference 1.4e-6).
+
+`lora/edit_to_lora.py` turns any directional edit into such an adapter: the first tool for
+LoRA "hooks" of our own. Not run on the Spark yet; published single-stream speed
+32-77 tok/s, depending on setup.
 
 ## Ling-3.2-air on vLLM: `vllm-ling/`
 

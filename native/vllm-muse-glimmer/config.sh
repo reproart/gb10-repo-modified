@@ -1,0 +1,124 @@
+# shellcheck shell=bash disable=SC2034  # read by the scripts in this directory
+# Shared settings for meta-models/Muse-Glimmer-1.5-30B-NVFP4 (Meta's dense 30B,
+# QAD NVFP4) with its DFlash-2 drafter on vLLM in Meta's / vLLM's Muse Glimmer
+# image, pinned by digest, as the official recipe runs it on DGX Spark
+# (vllm-project/vllm recipes/models/meta-models/Muse-Glimmer-1.5-30B.yaml,
+# "dgx_spark_gb10: verified"), plus LoRA adapters on top of the unchanged
+# official weights. Once a vLLM release carries the model, it belongs in
+# ../models/ as a profile.
+# Source it, don't run it. Every value is "${VAR:-default}":
+#   LORAS=none DRAFT=off ./serve.sh
+
+MG_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# The container: the image the recipe names (amd64 and arm64, CUDA 13.0, so it
+# runs on driver 580). pull.sh pins the digest it pulled in image.lock;
+# IMAGE_DIGEST set in the shell wins.
+IMAGE="${IMAGE:-vllm/vllm-openai}"
+IMAGE_TAG="${IMAGE_TAG:-muse-glimmer-15}"
+if [ -z "${IMAGE_DIGEST:-}" ] && [ -f "$MG_ROOT/image.lock" ]; then
+  IMAGE_DIGEST="$(tr -d '[:space:]' < "$MG_ROOT/image.lock")"
+fi
+IMAGE_DIGEST="${IMAGE_DIGEST:-}"
+image_ref() {
+  if [ -n "$IMAGE_DIGEST" ]; then echo "$IMAGE@$IMAGE_DIGEST"; else echo "$IMAGE:$IMAGE_TAG"; fi
+}
+CONTAINER_NAME="${CONTAINER_NAME:-gb10-vllm-muse-glimmer}"
+# Before the start, with the GPU idle: drop the page cache and compact free
+# memory (../scripts/mem-prep.sh). 0 = memory as it is.
+MEM_PREP="${MEM_PREP:-1}"
+
+# The weights, Meta's own, at the revisions this directory was written against
+# (fetch.sh downloads all three at these revisions; each is mounted read-only).
+MODEL_REPO="${MODEL_REPO:-meta-models/Muse-Glimmer-1.5-30B-NVFP4}"
+MODEL_REVISION="${MODEL_REVISION:-10be8b0abc62ea899ac715f7d9ad29517b203604}"
+MODEL_DIR="${MODEL_DIR:-/models/$MODEL_REPO}"
+DRAFT_REPO="${DRAFT_REPO:-meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant}"
+DRAFT_REVISION="${DRAFT_REVISION:-29586efd3008f8df8f0c6fd573ec283e3cd85e43}"
+DRAFT_DIR="${DRAFT_DIR:-/models/$DRAFT_REPO}"
+
+# LoRA adapters, each served under its own model id beside the base model:
+# a comma-separated list of name=directory (a PEFT adapter: adapter_config.json
+# + adapter_model.safetensors), or "none". A request picks one by "model".
+# The default is grumd0's rank-1 adapter that applies OpenUncensored's
+# abliteration edit to the NVFP4 weights (o_proj + down_proj, 7.5 MB, KLD 0.008
+# to the base, AdvBench refusals 6/100 by its card); fetch.sh downloads it at:
+LORA_REPO="${LORA_REPO:-grumd0/Muse-Glimmer-1.5-30B-NVFP4-OpenUncensored-LoRA}"
+LORA_REVISION="${LORA_REVISION:-4479d318f7950b5dd4d5233c4840a7b7fd1aef34}"
+LORA_DIR="${LORA_DIR:-/models/$LORA_REPO}"
+LORAS="${LORAS:-muse-glimmer-uncensored=$LORA_DIR}"
+# 1: the first LoRA answers to MODEL_NAME (clients that know one name get it)
+# and the base model to MODEL_NAME-base.
+LORA_AS_MAIN="${LORA_AS_MAIN:-0}"
+# Adapter slots on the GPU (at least the number in LORAS) and their rank cap
+# (empty: the largest r among LORAS' adapter_config.json, rounded up to what
+# vLLM takes: 1, 8, 16, 32, 64, ...).
+MAX_LORAS="${MAX_LORAS:-}"
+MAX_LORA_RANK="${MAX_LORA_RANK:-}"
+# 1: POST /v1/load_lora_adapter and /v1/unload_lora_adapter load and drop
+# adapters while the server runs (VLLM_ALLOW_RUNTIME_LORA_UPDATING; raise
+# MAX_LORAS for them). They take no API key of their own: bind HOST=127.0.0.1
+# or set API_KEY when the port is reachable from elsewhere.
+LORA_RUNTIME="${LORA_RUNTIME:-0}"
+# Every directory a runtime-loaded adapter may come from (mounted read-only).
+LORA_LIBRARY="${LORA_LIBRARY:-}"
+
+# Speculative decoding: dflash (Meta's DFlash-2 drafter, the recipe's default on
+# Spark) or off. SPEC_K drafts a step; SPEC_SCHEDULE, vLLM's blog schedule,
+# sets the drafts by batch size ([first, last, drafts]: 15 for 1-3 requests,
+# 7, 3, then 2 at 32-64), "" for a fixed SPEC_K. The drafter runs without the
+# LoRA, so where an adapter changes the answer, fewer drafts are accepted.
+# (Adaptive verification, tonyd2wild's recipe's choice, does not go with LoRA
+# in vLLM, so it is not offered here.)
+DRAFT="${DRAFT:-dflash}"
+SPEC_K="${SPEC_K:-15}"
+SPEC_SCHEDULE="${SPEC_SCHEDULE-[[1,3,15],[4,15,7],[16,31,3],[32,64,2]]}"
+
+# NVFP4 linear kernels: w4a16 (the vLLM blog's Spark command: Humming for the
+# weight-only layers, ~15% faster decode than Marlin), all (Humming for the
+# W4A4 MLPs too: tonyd2wild measured -3.0 to -5.5 ms a step on a nightly image,
+# not checked on this one), off (vLLM's own choice).
+HUMMING="${HUMMING:-w4a16}"
+
+# Memory and limits, the recipe's on Spark. GMU 0.7 leaves the CPU its share of
+# the unified memory; the start needs GMU x MemTotal + 6 GiB free (MIN_FREE_GIB
+# overrides). KV_DTYPE auto = BF16; fp8 stores the 13 global layers in FP8 and
+# keeps the 39 sliding-window ones BF16 (about twice the tokens; the official
+# recipe marks 4-bit KV unsupported on Spark, so it is not offered).
+GMU="${GMU:-0.7}"
+MIN_FREE_GIB="${MIN_FREE_GIB:-}"
+KV_DTYPE="${KV_DTYPE:-auto}"
+MAX_MODEL_LEN="${MAX_MODEL_LEN:-auto}"
+MAX_SEQS="${MAX_SEQS:-64}"
+MAX_BATCHED="${MAX_BATCHED:-8192}"
+# 1: text only (no vision encoder: ~1.2 GB more for the KV cache).
+LANGUAGE_ONLY="${LANGUAGE_ONLY:-0}"
+# Passed through when set (JSON), e.g. tonyd2wild's capture sizes.
+COMPILATION_CONFIG="${COMPILATION_CONFIG:-}"
+
+# JIT kernel and compile caches, kept between runs (the container runs as root).
+CACHE_DIR="${CACHE_DIR:-$HOME/.cache/gb10-vllm-muse-glimmer}"
+
+# The API: OpenAI-compatible at http://HOST:PORT/v1, 8888 like ../serve.sh, so
+# ../bench/ works unchanged; one server at a time (one pool of memory).
+MODEL_NAME="${MODEL_NAME:-muse-glimmer}"
+HOST="${HOST:-0.0.0.0}"
+PORT="${PORT:-8888}"
+API_KEY="${API_KEY:-}"
+# 1: docker run -d --restart unless-stopped (logs: docker logs -f $CONTAINER_NAME;
+# stop: docker rm -f $CONTAINER_NAME); 0: in the foreground, Ctrl-C stops it.
+DETACH="${DETACH:-0}"
+EXTRA_ARGS="${EXTRA_ARGS:-}"
+EXTRA_ENV="${EXTRA_ENV:-}"
+
+need_docker() {
+  if ! command -v docker >/dev/null; then
+    echo "docker not found (DGX OS ships it; sudo apt install docker.io otherwise)" >&2
+    exit 1
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    echo "docker is installed but not usable by $(id -un): sudo usermod -aG docker $(id -un)," \
+      "then log in again (or run with sudo)" >&2
+    exit 1
+  fi
+}
