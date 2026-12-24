@@ -539,6 +539,26 @@ on Marlin, 253K in 76.7 s against 79.5, needle 8/8: **+2-3%**, as on Flash-Next.
 layers are not where Qwen4's prefill goes; it stays off by default (activations to FP8 for
 that small a gain).
 
+**Where a prefill goes** (`PROFILE=1`, `profile_decode.py --prefill 32768`, 2026-12-24; the
+defaults: NVFP4, FP8 hooks on Marlin, FP8 KV; three 8192-token chunks, ~6 s under the
+profiler, GPU busy 99%; two runs within 1%):
+
+| group | share | what |
+|---|---:|---|
+| MoE experts | 24% | Marlin MoE (NVFP4 weights, BF16 math: no FP4 tensor cores) + the sum over experts |
+| dense GEMM, Marlin | 19% | the FP8 hooks' layers: Marlin is a weight-only kernel for few rows |
+| norm / elementwise | 19% | RMS norms and gates over the 4 hyper-connection streams ([8192, 4, 2048]) |
+| other | 14% | QSA's sparse attention (`_sparse_gqa_chunk_prefill` / `_prefill`, Triton); grows with the context |
+| hyper-connections | 8% | `hc_combine_kernel` |
+| dense GEMM, BF16 | 7% | cuBLAS (layers the hooks leave in BF16) |
+| GDN | 5% | conv1d, the split, FlashInfer's delta rule |
+
+No single lever: the two GEMM groups (43%) are where FP4-Local's vLLM / b12x stack differs
+(FP4 tensor cores for experts on prefill, MXFP8 GEMMs), the elementwise fifth is the width of
+the hyper-connection streams. sojufx tried a 16K chunk (8K prefill 7% slower, 32K no faster),
+Triton GDN prefill (9-10% slower) and FlashInfer's CUTLASS MoE runner (no decode gain; prefill
+not reported); the CuTe-DSL MoE runner does not start on GB10.
+
 The native profile has the same knob as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
 `../models/qwen4-35b.sh`), off as well; and the same `FP8_*` knobs.
 
