@@ -132,8 +132,11 @@ if [ "$WEIGHTS" = fp8 ] && [ "$STRATEGY" != dflash2 ]; then
 else
   MEM_FRACTION="${MEM_FRACTION:-0.65}"
 fi
-# The 10 QSA layers' KV: BF16 (~20 KB a token); SGLang would pick FP4 on Blackwell.
-KV_DTYPE="${KV_DTYPE:-bf16}"
+# The 10 QSA layers' KV: FP8 (~10 KB a token; bf16 ~20 KB); SGLang would pick FP4 on
+# Blackwell. FP8 and a 262K window measured in ../sglang-qwen4/ (needle 8/8 at 253K, decode
+# level with BF16); CONTEXT_LENGTH empty = the model's 1M.
+KV_DTYPE="${KV_DTYPE:-fp8_e4m3}"
+CONTEXT_LENGTH="${CONTEXT_LENGTH-262144}"
 MAX_RUNNING="${MAX_RUNNING:-}"
 CUDA_GRAPH_BS="${CUDA_GRAPH_BS:-}"
 CHUNKED_PREFILL="${CHUNKED_PREFILL:-}"

@@ -135,9 +135,9 @@ WEIGHTS=nvfp4 ./serve.sh
 `SSM_DTYPE` (bfloat16; `float32` as the model config has it, which moves GDN
 decode to triton: FlashInfer's takes bfloat16 only), `GDN_PREFILL` /
 `GDN_DECODE` (flashinfer or triton) set the GDN layers' state and kernels.
-`KV_DTYPE` sets `--kv-cache-dtype`: `bf16` by default (the image's own `auto`
-means FP4 with MTP, see `config.sh`; ~20 KB a token in BF16).
-`CONTEXT_LENGTH`, `MAX_RUNNING`, `CHUNKED_PREFILL`, `EXTRA_ARGS` (appended
+`KV_DTYPE` sets `--kv-cache-dtype`: `fp8_e4m3` by default since 2026-12-24 (measured below;
+`bf16` ~20 KB a token, the image's own `auto` means FP4 with MTP, see `config.sh`).
+`CONTEXT_LENGTH` is 262144 by default (empty: the model's 1M); `MAX_RUNNING`, `CHUNKED_PREFILL`, `EXTRA_ARGS` (appended
 last, so they win) and `EXTRA_ENV` work as in the other directories.
 
 ## Draft vocabulary (`DRAFT_VOCAB`, MTP only)
@@ -533,8 +533,9 @@ CONTEXT_LENGTH=262144`:
   15 right (budget 0, the train problem: 15:35 instead of 14:35). The model moves its working
   into the answer once cut (answer tokens 326 -> 353 at 0, 379 -> 464 at 128), so a budget
   trims the reasoning block more than the total.
-- Not measured yet: decode speed with FP8 KV at short contexts (`perf.py`), the same needle on
-  BF16 KV.
+- **Decode with FP8 KV (`perf.py`): 125.2 code / 84.1 Russian / 87.5 English**, level with BF16
+  KV (128.8 / 83.0 / 87.2). So FP8 KV and the 262K window are the defaults since
+  (`KV_DTYPE=bf16 CONTEXT_LENGTH=` for the old ones).
 
 The commands:
 
