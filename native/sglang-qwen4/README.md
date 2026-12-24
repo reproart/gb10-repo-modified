@@ -532,6 +532,13 @@ Measured 2026-12-24 (NVFP4, one stream, thinking off, `perf.py`), against the sa
   404 s at 4 streams. The 27B on the same `think`: 97.0% (159/164) at ~945 tokens a problem,
   19 min. These two are the reason the defaults moved to NVFP4 + FP8 + MTP.
 
+**`FP8_SIDE_PREFILL=w8a8`** (prefill-sized inputs of the 82 large FP8 layers on FP8 tensor
+cores instead of Marlin; 2026-12-24, after a fix: its self-check had built bfloat16 scales
+under SGLang's bfloat16 default and stayed off): 100K-token prefill 26.7 s against 27.2-27.4
+on Marlin, 253K in 76.7 s against 79.5, needle 8/8: **+2-3%**, as on Flash-Next. The dense
+layers are not where Qwen4's prefill goes; it stays off by default (activations to FP8 for
+that small a gain).
+
 The native profile has the same knob as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
 `../models/qwen4-35b.sh`), off as well; and the same `FP8_*` knobs.
 
