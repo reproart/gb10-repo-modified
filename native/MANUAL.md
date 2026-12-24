@@ -861,6 +861,9 @@ python3 ../bench/perf.py --only decode decode-ru decode-en
 
 ### 4.11f. Qwen4 35B-A3B на SGLang (Docker)
 
+Справочник по модели (опыт, замеры, мануал, запуск как сервис):
+[`docs/qwen4-35b.md`](docs/qwen4-35b.md). Сервис: `cd sglang-qwen4 && ./install-service.sh`.
+
 MoE на 35B параметров, из них ~3B активных: 40 слоёв, Gated DeltaNet и
 разреженное внимание QSA в пропорции 3:1, таблица n-gram эмбеддингов (PLE,
 ~20B параметров), голова MTP, картинки и видео. Лицензия Apache-2.0. В SGLang

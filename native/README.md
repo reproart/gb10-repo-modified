@@ -1021,7 +1021,8 @@ diagnosed yet.
 
 ## Qwen4 35B-A3B on SGLang's qwen4 container: `sglang-qwen4/`
 
-[`sglang-qwen4/`](sglang-qwen4/README.md) serves `Qwen/Qwen4-35B-A3B` (35B
+[`sglang-qwen4/`](sglang-qwen4/README.md) serves `Qwen/Qwen4-35B-A3B` (handbook in Russian:
+[`docs/qwen4-35b.md`](docs/qwen4-35b.md); as a service: `sglang-qwen4/install-service.sh`) (35B
 MoE, ~3B active, GDN + QSA hybrid, n-gram embeddings, images and video,
 Apache-2.0) in `lmsysorg/sglang:qwen4`, pinned in `image.lock`, with the
 SGLang cookbook's DGX Spark recipe as knobs: RadixArk's NVFP4 (default since
@@ -1338,6 +1339,7 @@ results/       RESULTS.md: all measurements (Docker build)
                REPRODUCTION.md: an independent run
                runs/: saved benchmark output (gitignored)
 docs/          muse-glimmer.md: Muse Glimmer 1.5 handbook (Russian): model, memory, measurements, training manual, questions
+               qwen4-35b.md: Qwen4-35B-A3B handbook (Russian): model, defaults and why, measurements, manual, systemd service
                cache-transfer.md: move the weights to a new machine, offline
                gpu-file-reads.md: a kernel reading a file in place (the PLE table): why prefill
                varied, how to measure it, the CPU-gather fix, a checklist for new integrations
