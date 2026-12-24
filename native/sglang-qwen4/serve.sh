@@ -38,6 +38,23 @@ case "$STRATEGY" in
   *) echo "STRATEGY must be mtp, dflash2 or off, not '$STRATEGY'" >&2; exit 2 ;;
 esac
 
+# FP8 weight-only (config.sh, FP8_*): environment for ../patches/sitecustomize.py's hooks.
+fp8_env=()
+for v in FP8_SIDE FP8_HEAD FP8_DFLASH; do
+  case "${!v}" in 0|1) ;; *) echo "$v must be 0 or 1, not '${!v}'" >&2; exit 2 ;; esac
+done
+case "$FP8_SIDE_PREFILL" in marlin|w8a8) ;; *) echo "FP8_SIDE_PREFILL must be marlin or w8a8" >&2; exit 2 ;; esac
+if [ "$FP8_HEAD" = 1 ] && [ "$STRATEGY" != mtp ]; then
+  echo "FP8_HEAD=1 is for STRATEGY=mtp: the DFlash worker reads lm_head.weight as a BF16 matrix" >&2; exit 2
+fi
+if [ "$FP8_DFLASH" = 1 ] && [ "$STRATEGY" != dflash2 ]; then
+  echo "FP8_DFLASH=1 is for STRATEGY=dflash2" >&2; exit 2
+fi
+[ "$FP8_SIDE" = 1 ] && fp8_env+=(GB10_FP8_SIDE=1 "GB10_FP8_SIDE_PREFILL=$FP8_SIDE_PREFILL")
+[ "$FP8_SIDE" = 1 ] && [ "$FP8_SIDE_PREFILL" = w8a8 ] && fp8_env+=(GB10_FP8_SIDE_PREFILL_ROWS=2048)
+[ "$FP8_HEAD" = 1 ] && fp8_env+=(GB10_FP8_TARGET_HEAD=1 GB10_FP8_DRAFT_HEAD=1)
+[ "$FP8_DFLASH" = 1 ] && fp8_env+=(GB10_FP8_DFLASH=1)
+
 # SGLang: FlashInfer's GDN decode on SM100+ takes a bfloat16 state only.
 if [ "$SSM_DTYPE" != bfloat16 ] && [ "$GDN_DECODE" = flashinfer ]; then
   echo "note: SSM_DTYPE=$SSM_DTYPE: GDN decode on triton (FlashInfer's needs a bfloat16 state)" >&2
@@ -206,6 +223,11 @@ patches=()
 [ "$IMAGE_FIX" = 1 ] && [ "$MULTIMODAL" = 1 ] && patches+=(sglang_qwen_image_alias.py)
 [ "$GEMV_FIX" = 1 ] && patches+=(sglang_sm12x_gemv_dispatch.py)
 [ "${#patches[@]}" -gt 0 ] && docker_args+=(-v "$Q4_ROOT/patches:/gb10-patches:ro" -e "GB10_PATCHES=${patches[*]}")
+if [ "${#fp8_env[@]}" -gt 0 ]; then
+  # the hooks in ../patches load through its sitecustomize.py, first on PYTHONPATH (below)
+  docker_args+=(-v "$Q4_ROOT/../patches:/gb10-native-patches:ro")
+  for e in "${fp8_env[@]}"; do docker_args+=(-e "$e"); done
+fi
 [ -n "$vocab_file" ] && docker_args+=(-v "$(dirname "$vocab_file"):$(dirname "$vocab_file"):ro" -e "GB10_DRAFT_VOCAB=$vocab_file")
 if [ "$PROFILE" = 1 ]; then
   mkdir -p "$PROFILE_DIR"
@@ -289,6 +311,7 @@ echo "flags   replayssm $([ "$REPLAYSSM" = 1 ] && [ "$STRATEGY" != off ] && echo
   "GDN checkpoints every ${MAMBA_TRACK:-SGLang default} (level ${CACHE_LEVEL:-SGLang default})," \
   "sleep-on-idle $SLEEP_ON_IDLE, strict thinking $STRICT_THINKING, arch env $ARCH_ENV, <image> fix $([ "$IMAGE_FIX" = 1 ] && [ "$MULTIMODAL" = 1 ] && echo on || echo off)," \
   "SM12x GEMV dispatch $GEMV_FIX"
+[ "${#fp8_env[@]}" -gt 0 ] && echo "fp8     side layers $FP8_SIDE (prefill $FP8_SIDE_PREFILL), heads $FP8_HEAD, DFlash2 draft $FP8_DFLASH (boot log: \"FP8 side\", \"FP8 head\")"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
 for p in "${lora_paths[@]}"; do echo "lora    \"$SERVED_MODEL_NAME:${p%%=*}\" <- ${p#*=}"; done
 [ -n "$ablate_file" ] && echo "ablate  $ablate_file, alpha $ABLATE_ALPHA (log: GB10_ABLATE ... edited N attention writers, M routed experts)"
@@ -299,6 +322,7 @@ echo
 # (spec_utils.load_token_map: a torch.save'd list), then sglang.
 exec docker run "${docker_args[@]}" "$ref" -c \
   'export PYTHONPATH=/gb10-patches${PYTHONPATH:+:$PYTHONPATH}
+[ -d /gb10-native-patches ] && export PYTHONPATH=/gb10-native-patches:$PYTHONPATH
 for p in $GB10_PATCHES; do out=$(python3 "/gb10-patches/$p") || exit 1; echo "patch $p: $out"; done
 if [ -n "$GB10_DRAFT_VOCAB" ]; then
 python3 -c "

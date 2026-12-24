@@ -107,6 +107,16 @@ ARCH_ENV="${ARCH_ENV:-1}"
 IMAGE_FIX="${IMAGE_FIX:-1}"
 GEMV_FIX="${GEMV_FIX:-0}"
 
+# FP8 weight-only for the layers the checkpoint keeps in BF16 (patches/gb10_fp8_side.py, as
+# ../sglang-qwen4/config.sh explains): FP8_SIDE=1 the GDN / attention / PLE projections and the
+# shared expert (and the MTP draft's), FP8_HEAD=1 the lm_heads (MTP only: the DFlash worker
+# reads the BF16 head), FP8_DFLASH=1 the DFlash2 draft's MLPs and o_proj, FP8_SIDE_PREFILL=w8a8
+# for prefill-sized inputs on FP8 W8A8. Lossy; off by default.
+FP8_SIDE="${FP8_SIDE:-0}"
+FP8_HEAD="${FP8_HEAD:-0}"
+FP8_DFLASH="${FP8_DFLASH:-0}"
+FP8_SIDE_PREFILL="${FP8_SIDE_PREFILL:-marlin}"
+
 # The cookbook's DGX Spark cell: FlashInfer GDN, BF16 recurrent state, FP8 QSA
 # indexer; mem 0.65 for NVFP4 (and FP8 + DFlash2), 0.60 for FP8 otherwise.
 SSM_DTYPE="${SSM_DTYPE:-bfloat16}"
@@ -172,6 +182,22 @@ model_env() {
   fi
   local hooks=0
   unset GB10_QWEN4_LORA GB10_QWEN_IMAGE_ALIAS GB10_QWEN4_GEMV
+  unset GB10_FP8_SIDE GB10_FP8_SIDE_PREFILL GB10_FP8_SIDE_PREFILL_ROWS GB10_FP8_TARGET_HEAD GB10_FP8_DRAFT_HEAD GB10_FP8_DFLASH
+  local v
+  for v in FP8_SIDE FP8_HEAD FP8_DFLASH; do
+    case "${!v}" in 0|1) ;; *) echo "$v must be 0 or 1, not '${!v}'" >&2; exit 2 ;; esac
+  done
+  case "$FP8_SIDE_PREFILL" in marlin|w8a8) ;; *) echo "FP8_SIDE_PREFILL must be marlin or w8a8" >&2; exit 2 ;; esac
+  if [ "$FP8_HEAD" = 1 ] && [ "$STRATEGY" != mtp ]; then
+    echo "FP8_HEAD=1 is for STRATEGY=mtp: the DFlash worker reads lm_head.weight as a BF16 matrix" >&2; exit 2
+  fi
+  if [ "$FP8_DFLASH" = 1 ] && [ "$STRATEGY" != dflash2 ]; then echo "FP8_DFLASH=1 is for STRATEGY=dflash2" >&2; exit 2; fi
+  if [ "$FP8_SIDE" = 1 ]; then
+    export GB10_FP8_SIDE=1 GB10_FP8_SIDE_PREFILL="$FP8_SIDE_PREFILL"; hooks=1
+    [ "$FP8_SIDE_PREFILL" = w8a8 ] && export GB10_FP8_SIDE_PREFILL_ROWS=2048
+  fi
+  if [ "$FP8_HEAD" = 1 ]; then export GB10_FP8_TARGET_HEAD=1 GB10_FP8_DRAFT_HEAD=1; hooks=1; fi
+  if [ "$FP8_DFLASH" = 1 ]; then export GB10_FP8_DFLASH=1; hooks=1; fi
   qwen4_lora_env
   if [ "${#LORA_PATHS[@]}" -gt 0 ] && [ "$LORA_PATCH" = 1 ]; then export GB10_QWEN4_LORA=1; hooks=1; fi
   if [ "$IMAGE_FIX" = 1 ] && [ "$MULTIMODAL" = 1 ]; then export GB10_QWEN_IMAGE_ALIAS=1; hooks=1; fi
@@ -261,6 +287,8 @@ model_summary() {
     "$WEIGHTS" "$spec" "$([ "$REPLAYSSM" = 1 ] && [ "$STRATEGY" != off ] && echo on || echo off)" \
     "${MAMBA_TRACK:-default}" "${CACHE_LEVEL:-default}" "$SLEEP_ON_IDLE" "$STRICT_THINKING" "$ARCH_ENV" \
     "$([ -n "${GB10_QWEN_IMAGE_ALIAS:-}" ] && echo on || echo off)" "$GEMV_FIX"
+  [ "$FP8_SIDE$FP8_HEAD$FP8_DFLASH" != 000 ] && printf '; FP8 side %s (prefill %s), heads %s, DFlash2 draft %s' \
+    "$FP8_SIDE" "$FP8_SIDE_PREFILL" "$FP8_HEAD" "$FP8_DFLASH"
   [ "${#LORA_PATHS[@]}" -gt 0 ] && printf '; LoRA %s (model id %s:<adapter>)' \
     "$(printf '%s ' "${LORA_PATHS[@]%%=*}" | sed 's/ $//')" "$SERVED_MODEL_NAME"
   return 0

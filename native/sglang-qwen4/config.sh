@@ -238,6 +238,26 @@ IMAGE_FIX="${IMAGE_FIX:-1}"
 #   the bandwidth on cuBLAS too (~215 us either way; the profile's average included the
 #   lm_head). Off by default; 1 = on.
 GEMV_FIX="${GEMV_FIX:-0}"
+# FP8 weight-only for the layers the checkpoint keeps in BF16, at load, no new checkpoint
+# (../patches/gb10_fp8_side.py, written for Qwen3.8-Flash-Next, the same qwen4_exp class:
+# +21% decode there). The DFlash2 decode profile (README) has ~16 ms of a 45.7 ms round in
+# those BF16 GEMMs and 8.7 ms in the two 248,320-row heads, all at the bandwidth already,
+# so only fewer bytes make them faster. Lossy: check answers (../../scripts/run-humaneval.sh).
+#   FP8_SIDE=1     GDN in_proj_qkvz / in_proj_ba / out_proj, attention qkv / o, the PLE key /
+#                  value projections, the shared expert -> FP8 E4M3, a scale per output
+#                  channel, SGLang's FP8 Marlin GEMM; the MTP draft's too (GB10_FP8_SIDE_MTP)
+#   FP8_HEAD=1     the target's lm_head (and the MTP draft's) -> FP8 after the draft takes its
+#                  copy; MTP only: the DFlash worker reads lm_head.weight as a BF16 matrix
+#   FP8_DFLASH=1   the DFlash2 draft's MLPs and o_proj -> FP8 (it only proposes tokens: costs
+#                  acceptance at worst, never correctness)
+#   FP8_SIDE_PREFILL=w8a8  prefill-sized inputs of the large FP8 layers on FP8 W8A8
+#                  (../patches/gb10_fp8_prefill.py); default marlin (every input on Marlin)
+# Off by default until measured here. The patches are import hooks (../patches/sitecustomize.py),
+# mounted read-only into the container.
+FP8_SIDE="${FP8_SIDE:-0}"
+FP8_HEAD="${FP8_HEAD:-0}"
+FP8_DFLASH="${FP8_DFLASH:-0}"
+FP8_SIDE_PREFILL="${FP8_SIDE_PREFILL:-marlin}"
 # CUDA_GRAPH_BS: --cuda-graph-max-bs-decode (sojufx: = MAX_RUNNING, 4); empty = SGLang's.
 CUDA_GRAPH_BS="${CUDA_GRAPH_BS:-}"
 

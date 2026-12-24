@@ -100,6 +100,19 @@ run LORA="mine=$L"; rc=$?
 [ "$rc" = 0 ] && has --enable-lora && has "mine=$L" && has --lora-strict-loading && env_has GB10_QWEN4_LORA=1
 check "an adapter: --enable-lora, strict loading, the LoRA hook" $?
 
+run; ! env_has GB10_FP8_SIDE=1 && ! env_has GB10_FP8_DFLASH=1
+check "no FP8 by default" $?
+run STRATEGY=mtp FP8_SIDE=1 FP8_HEAD=1; rc=$?
+[ "$rc" = 0 ] && env_has GB10_FP8_SIDE=1 && env_has GB10_FP8_SIDE_PREFILL=marlin && env_has GB10_FP8_TARGET_HEAD=1 &&
+  env_has GB10_FP8_DRAFT_HEAD=1 && ! env_has GB10_FP8_DFLASH=1 && grep -q "^PYTHONPATH=$ROOT/patches" "$T/env"
+check "MTP with FP8_SIDE and FP8_HEAD: the hooks' environment" $?
+run FP8_SIDE=1 FP8_DFLASH=1 FP8_SIDE_PREFILL=w8a8; rc=$?
+[ "$rc" = 0 ] && env_has GB10_FP8_DFLASH=1 && env_has GB10_FP8_SIDE_PREFILL_ROWS=2048 && ! env_has GB10_FP8_TARGET_HEAD=1
+check "DFlash2 with FP8_SIDE, FP8_DFLASH, the W8A8 prefill" $?
+run FP8_HEAD=1; rc=$?
+[ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "FP8_HEAD=1 is for STRATEGY=mtp" "$T/out"
+check "refuses FP8_HEAD with DFlash2" $?
+
 run STRATEGY=eagle; rc=$?
 [ "$rc" != 0 ] && [ ! -f "$T/cmd" ]
 check "refuses an unknown strategy" $?
