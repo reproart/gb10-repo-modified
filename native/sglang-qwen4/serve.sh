@@ -41,7 +41,7 @@ esac
 # FP8 weight-only (config.sh, FP8_*): environment for ../patches/sitecustomize.py's hooks.
 fp8_env=()
 fp8_auto=0
-[ "$WEIGHTS" = nvfp4 ] && [ -z "$LORA" ] && fp8_auto=1
+[ "$WEIGHTS_FORMAT" = nvfp4 ] && [ -z "$LORA" ] && fp8_auto=1
 [ "$FP8_SIDE" = auto ] && FP8_SIDE=$fp8_auto
 [ "$FP8_HEAD" = auto ] && FP8_HEAD=$([ "$STRATEGY" = mtp ] && echo "$fp8_auto" || echo 0)
 [ "$FP8_DFLASH" = auto ] && FP8_DFLASH=$([ "$STRATEGY" = dflash2 ] && echo "$fp8_auto" || echo 0)
@@ -68,7 +68,7 @@ fi
 
 # The cookbook's memory fraction for this weights / strategy pair.
 if [ -z "$MEM_FRACTION" ]; then
-  case "$WEIGHTS" in
+  case "$WEIGHTS_FORMAT" in
     fp8) MEM_FRACTION=$([ "$STRATEGY" = dflash2 ] && echo 0.65 || echo 0.60) ;;
     nvfp4) MEM_FRACTION=0.65 ;;
     bf16) MEM_FRACTION=0.70 ;;
@@ -216,7 +216,7 @@ case "$ABLATE" in
 esac
 if [ -n "$ablate_file" ]; then
   [ -f "$ablate_file" ] || { echo "ABLATE: no edit basis at $ablate_file (download: see ABLATE in $Q4_ROOT/config.sh)" >&2; exit 1; }
-  [ "$WEIGHTS" = nvfp4 ] && { echo "ABLATE: not with WEIGHTS=nvfp4 (4-bit experts, the default); WEIGHTS=fp8 or bf16" >&2; exit 2; }
+  [ "$WEIGHTS_FORMAT" = nvfp4 ] && { echo "ABLATE: not with WEIGHTS=$WEIGHTS (4-bit experts; nvfp4 is the default); WEIGHTS=fp8 or bf16" >&2; exit 2; }
   [[ "$ABLATE_ALPHA" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "ABLATE_ALPHA must be a number, not '$ABLATE_ALPHA'" >&2; exit 2; }
   ablate_file="$(cd "$(dirname "$ablate_file")" && pwd)/$(basename "$ablate_file")"
   docker_args+=(-v "$(dirname "$ablate_file"):$(dirname "$ablate_file"):ro"
@@ -262,7 +262,7 @@ args=(
   --enable-metrics
   --host "$HOST" --port "$PORT"
 )
-case "$WEIGHTS" in
+case "$WEIGHTS_FORMAT" in
   nvfp4) args+=(--no-ple-offload-embedding) ;;
   bf16) args+=(--ple-offload-backend file) ;;
 esac

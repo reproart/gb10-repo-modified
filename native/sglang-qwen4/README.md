@@ -10,7 +10,14 @@ Three checkpoints fit a Spark:
 |---|---|---|---|---|
 | `fp8` | `Qwen/Qwen4-35B-A3B-FP8` | ~56 GiB | ~19 GiB, kept in unified memory | 0.60 (0.65 with DFlash2) |
 | `nvfp4` (default since 2026-12-24, with the FP8 hooks below) | `RadixArk/Qwen4-35B-A3B-NVFP4` | ~44 GiB | in GPU memory (`--no-ple-offload-embedding`) | 0.65 |
+| `nvidia` | `nvidia/Qwen4-35B-A3B-NVFP4` (`00b1f612`) | 46.9 GB | as nvfp4 | 0.65 |
 | `bf16` | `Qwen/Qwen4-35B-A3B` | ~106 GiB | ~38 GiB mapped from NVMe (`--ple-offload-backend file`) | 0.70 |
+
+`nvidia` is NVIDIA's NVFP4 of the same layout as RadixArk's (the same 124,267 tensors and
+quantized layers, its own calibration), so everything for `nvfp4` (FP8 hooks, MTP, the draft
+list) applies; its card has it level with or above BF16 (GPQA 86.7 / 86.5, IFBench 52.6 /
+51.9, SciCode 46.3 / 45.6, Terminal-Bench 85.7 / 83.7, MMMU-Pro 73.4 / 73.7; temperature 1).
+Not measured here yet: HumanEval and speed against RadixArk's.
 
 SGLang 1.0.1 (2026-12-22) is the first release with the model (`../models/qwen4-35b.sh` runs it
 natively). On 2026-12-04 it was in no release or main; SGLang's
