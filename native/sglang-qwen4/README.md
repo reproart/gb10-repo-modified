@@ -509,11 +509,32 @@ Measured 2026-12-24 (NVFP4, one stream, thinking off, `perf.py`), against the sa
   streams (260 tok/s aggregate). That is the 27B's level with thinking off (93.9% Docker, 95.1%
   native, `results/RESULTS.md`). The same run without FP8 is still to do, to show what FP8
   itself costs (expected: within a problem or two).
+- **HumanEval, MTP + FP8, thinking on (`think`, the template's xhigh): 97.6% (160/164)**, 98.2%
+  without the one cut at 16,384 tokens (/145); wrong: /32, /91, /103. ~515 tokens a problem,
+  404 s at 4 streams. The 27B on the same `think`: 97.0% (159/164) at ~945 tokens a problem,
+  19 min. These two are the reason the defaults moved to NVFP4 + FP8 + MTP.
 
 The native profile has the same knob as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
 `../models/qwen4-35b.sh`), off as well; and the same `FP8_*` knobs.
 
 The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
+
+## FP8 KV cache, a 262K window, thinking budgets (to measure)
+
+```bash
+KV_DTYPE=fp8_e4m3 CONTEXT_LENGTH=262144 ./serve.sh   # boot log: max_total_num_tokens = the KV pool
+python3 ../bench/needle.py --seed 1                  # ~250K tokens, 8 facts at 5-95% depth
+python3 ../bench/longctx.py --ctx 250000 --streams 1 2 --gen 1000   # prefill time, two resident
+python3 ../bench/think_budget.py                     # budgets none / 2048 / 512 / 128 / 0
+```
+
+- Then `./serve.sh` (BF16 KV) and `needle.py --seed 1` again: the same prompt, so a fact lost
+  with FP8 KV and kept with BF16 is the cache's rounding.
+- The KV here is small already (10 QSA layers, ~20 KB a token in BF16, ~5 GB for 262K), so FP8
+  KV buys room for more long streams at once, not a longer single one.
+- A thinking budget is `"custom_params": {"thinking_budget": N}` per request, kept only with
+  `--enable-strict-thinking` (`STRICT_THINKING=1`, the default); SGLang applies it in the
+  grammar's token filter, so whether it holds with MTP drafting is what `think_budget.py` shows.
 
 ## Unknowns
 
