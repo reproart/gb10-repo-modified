@@ -17,7 +17,18 @@ Three checkpoints fit a Spark:
 quantized layers, its own calibration), so everything for `nvfp4` (FP8 hooks, MTP, the draft
 list) applies; its card has it level with or above BF16 (GPQA 86.7 / 86.5, IFBench 52.6 /
 51.9, SciCode 46.3 / 45.6, Terminal-Bench 85.7 / 83.7, MMMU-Pro 73.4 / 73.7; temperature 1).
-Not measured here yet: HumanEval and speed against RadixArk's.
+Measured 2026-12-24 against RadixArk's (both NVFP4 + FP8 hooks + MTP 3/1/4; NVIDIA's on FP8 KV,
+RadixArk's HumanEval on BF16 KV, its `perf.py` on FP8 KV):
+
+| | RadixArk `b5e5f103` | NVIDIA `00b1f612` |
+|---|---|---|
+| HumanEval, thinking on (`think`) | **97.6%** (160/164; 1 cut at 16,384) | 95.7% (157/164, 7 wrong, none cut) |
+| HumanEval, thinking off | **93.9%** (154/164) | 93.3% (153/164) |
+| decode, code / Russian / English | 125.2 / 84.1 / 87.5 | 126.4 / 84.3 / 87.0 |
+
+The same speed (the same layout); on HumanEval NVIDIA's is 1-3 problems behind, inside what
+one run of 164 can tell (one problem is 0.6 points), and not ahead as its card's benchmarks
+suggested. RadixArk's stays the default; `WEIGHTS=nvidia` stays a knob.
 
 SGLang 1.0.1 (2026-12-22) is the first release with the model (`../models/qwen4-35b.sh` runs it
 natively). On 2026-12-04 it was in no release or main; SGLang's
