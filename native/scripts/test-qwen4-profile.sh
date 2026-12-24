@@ -70,9 +70,11 @@ has --enable-linear-replayssm-spec && [ "$(after --mamba-track-interval)" = 1024
   has --enable-cache-report && [ "$(after --qsa-indexer-dtype)" = fp8_e4m3 ] && [ "$(after --mamba-ssm-dtype)" = bfloat16 ] &&
   [ "$(after --linear-attn-decode-backend)" = flashinfer ] && has --enable-multimodal && [ "$(after --tool-call-parser)" = qwen4 ]
 check "default: sojufx's flags, the cookbook's QSA / GDN settings, images, qwen4 parsers" $?
-env_has TORCH_CUDA_ARCH_LIST=12.1a && env_has CUTE_DSL_ARCH=sm_121a && env_has GB10_QWEN_IMAGE_ALIAS=1 && env_has GB10_QWEN4_GEMV=1 &&
+env_has TORCH_CUDA_ARCH_LIST=12.1a && env_has CUTE_DSL_ARCH=sm_121a && env_has GB10_QWEN_IMAGE_ALIAS=1 && ! env_has GB10_QWEN4_GEMV=1 &&
   ! env_has GB10_QWEN4_LORA=1 && grep -q "^PYTHONPATH=$ROOT/patches" "$T/env"
-check "default: the 12.1a arch environment, the <image> and SM12x GEMV hooks on, patches/ on PYTHONPATH" $?
+check "default: the 12.1a arch environment, the <image> hook on (GEMV hook off), patches/ on PYTHONPATH" $?
+run GEMV_FIX=1; env_has GB10_QWEN4_GEMV=1
+check "GEMV_FIX=1: the SM12x GEMV hook on" $?
 
 run STRATEGY=mtp; rc=$?
 [ "$rc" = 0 ] && [ "$(after --speculative-algorithm)" = NEXTN ] && [ "$(after --speculative-num-steps)" = 3 ] &&

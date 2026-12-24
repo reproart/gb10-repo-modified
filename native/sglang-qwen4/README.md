@@ -422,44 +422,45 @@ benchmark (sparkDash, 400 tokens, their prompts) and whatever the profile shows.
 | hyper-connection mix | 4.6 | 11% |
 | the rest (GDN, QSA, norms, sampling, copies) | ~3 | 6% |
 
-- **One kernel is a third of the round:** cuBLAS's `cutlass_80_wmma ... bf16 16x16_128x1`, 32 calls
-  a round at 475 us = 15.2 ms. By its count (30 GDN layers) and time it is the GDN input
-  projection `in_proj_qkvz` [2048 -> 12288], 50 MB in BF16 per layer, read at ~106 GB/s, under half
-  of what GB10's memory gives (~240). The kernels run inside CUDA graphs, so the trace has no
-  shapes; `EXTRA_ARGS=--disable-cuda-graph PROFILE=1` would confirm it.
+- **The biggest kernel time:** cuBLAS's `cutlass_80_wmma ... bf16 16x16_128x1`, 32 calls a round,
+  15.2 ms. That average hid two kinds of call (shown by the second profile, below): 30 a round are
+  the GDN input projection at ~215 us, ~235 GB/s already, and **2 a round are the 248,320-row
+  `lm_head` at 4.36 ms each** (1 GB in BF16, ~233 GB/s): the target's verify and the DFlash2
+  draft's own head, both over the full vocabulary, 8.7 ms of the round. The kernels run inside CUDA
+  graphs, so the trace has no shapes.
 - **The other BF16 GEMMs** (`_gemv_kernel`, 112 a round, 7.2 ms; smaller cuBLAS tiles, ~2 ms):
   attention and GDN output projections, the drafter.
 - **MoE** is ~11 ms a round on Marlin, near the bandwidth (sojufx: ~224 GB/s), little to win.
-- **So the BF16 dense layers are the lever:** a better kernel for the same BF16 weights (lossless),
-  or FP8 / MXFP8 weights (half the bytes; sojufx's `fast` profile, +10-16% there). The same class
+- **The dense layers already read at the bandwidth;** what can still shrink is the bytes: FP8 /
+  MXFP8 weights (half; sojufx's `fast` profile, +10-16% there) and a draft head over fewer rows. The same class
   (`qwen4_exp`) runs Qwen3.8-Flash-Next, where `../patches/gb10_fp8_side.py` (FP8 side layers) gave
   +21% and `gb10_fp8_hc.py` +4%.
 - **sojufx's 182 tok/s** comes from the same image and kernels, so the same ~45 ms round: the gap
   is in the benchmark (more drafted tokens accepted on their prompts), not the server.
 
-**Why the GDN projection is slow, read in the source (day-0 `b69214f` and 1.0.1 alike).** SGLang has
-a Triton GEMV for SM120 / SM121 (`kernels/ops/gemm/sm12x_bf16_gemv.py`: up to 32 rows, from 2048
-columns; its note: ~240 GB/s on GB10 at one row against ~175 for cuBLAS). `UnquantizedLinearMethod.apply`
-uses it, which is the `_gemv_kernel` of the profile (71 us a call, ~236 GB/s on the output
-projections). But the GDN layers fuse `in_proj_qkvz` and `in_proj_ba` into one [12352 x 2048] weight
-and call `bf16_gemm_dispatch` with it (`models/qwen3_5.py`, `_forward_input_proj`), and that dispatch
-has no SM12x branch: cuBLAS, the sm80 WMMA kernel, ~106 GB/s.
+**`GEMV_FIX` (tried 2026-12-24, off by default).** The first profile read as if cuBLAS ran the GDN
+input projection at ~106 GB/s, and SGLang's own SM12x Triton GEMV (`kernels/ops/gemm/sm12x_bf16_gemv.py`,
+used by `UnquantizedLinearMethod.apply`, ~236 GB/s) is not used by `bf16_gemm_dispatch`, which the GDN
+layers' fused [12352 x 2048] projection calls. `GEMV_FIX=1` (`patches/sglang_sm12x_gemv_dispatch.py`)
+adds that branch. Measured with it: DFlash2 110.4 / 42.1 / 58.4, MTP 3/1/4 95.5 / 58.0 / 65.8, the
+same as without within the spread; the profile shows why: the projection now takes ~215 us on the
+GEMV, as long as on cuBLAS, which was at the bandwidth already (the 475 us average included the two
+`lm_head` calls). Kept as a knob, off.
 
-**`GEMV_FIX=1`** (the default since, `patches/sglang_sm12x_gemv_dispatch.py`) adds the SM12x branch to
-the dispatch, with the check `apply()` uses. Same weights, so lossless (the last bit can differ, as
-between cuBLAS kernels); prefill-sized inputs keep cuBLAS. Expected from the profile: 50.6 MB at
-~236 GB/s is ~215 us instead of 475, ~7.8 ms off a 45.7 ms round, about +20%. To measure:
+**What a round reads now** (45.7 ms, DFlash2): the two full `lm_head` GEMMs 8.7 ms (2 GB), the other
+dense BF16 GEMMs ~16 ms (~3.7 GB: GDN input projections 6.5 ms, output projections and the rest),
+MoE 10.8 ms (~2.4 GB), the hyper-connection mix 4.7 ms. All near the bandwidth, so speed now comes
+from fewer bytes:
+- **a draft head over a short vocabulary** (sojufx / Alssndr0's "hot-token draft head": 49,152 of
+  248,320 rows): the draft's 1 GB read becomes ~0.13-0.2 GB, ~3.5-3.8 ms a round (~+8%), lossless (the
+  target verifies over the full vocabulary). SGLang's DFLASH has no token map, so this is a patch of
+  its DFlash worker;
+- **FP8 / MXFP8 for the dense layers and the target head:** ~-1.9 GB, ~-8 ms (~+18% at best), lossy;
+  sojufx measured `fast` +10-16% with their eval unchanged;
+- **the hyper-connection mix in FP8** (`../patches/gb10_fp8_hc.py`, written for Flash-Next): ~-1.7 ms.
 
-```bash
-WEIGHTS=nvfp4 STRATEGY=dflash2 ./serve.sh                  # the patch is in the boot log: "patch sglang_sm12x_gemv_dispatch.py: patched"
-python3 ../bench/perf.py --only decode decode-ru decode-en
-WEIGHTS=nvfp4 STRATEGY=dflash2 GEMV_FIX=0 ./serve.sh       # without, for the A/B (or the rows above)
-WEIGHTS=nvfp4 ./serve.sh                                    # MTP 3/1/4 with it
-WEIGHTS=nvfp4 STRATEGY=dflash2 PROFILE=1 ./serve.sh && python3 ../bench/profile_decode.py
-```
-
-The native profile does the same as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
-`../models/qwen4-35b.sh`).
+The native profile has the same knob as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
+`../models/qwen4-35b.sh`), off as well.
 
 The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
 

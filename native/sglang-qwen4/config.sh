@@ -234,8 +234,10 @@ IMAGE_FIX="${IMAGE_FIX:-1}"
 #   That is Qwen4's fused GDN input projection [12352 x 2048]: in the DFlash2 decode
 #   profile cuBLAS ran it at ~106 GB/s, 30 calls a round, ~15 ms of 45.7; the GEMV reads
 #   the other layers at ~236 GB/s. Same weights (lossless; the last bit can differ, as
-#   between cuBLAS kernels). 0 = SGLang as it is.
-GEMV_FIX="${GEMV_FIX:-1}"
+#   between cuBLAS kernels). Measured 2026-12-24: no change, since that projection was at
+#   the bandwidth on cuBLAS too (~215 us either way; the profile's average included the
+#   lm_head). Off by default; 1 = on.
+GEMV_FIX="${GEMV_FIX:-0}"
 # CUDA_GRAPH_BS: --cuda-graph-max-bs-decode (sojufx: = MAX_RUNNING, 4); empty = SGLang's.
 CUDA_GRAPH_BS="${CUDA_GRAPH_BS:-}"
 
