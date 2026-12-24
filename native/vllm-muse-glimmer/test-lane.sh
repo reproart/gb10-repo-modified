@@ -80,6 +80,16 @@ run DRAFT=off; [ -f "$T/cmd" ] && ! has --speculative-config && ! has "$D:$D:ro"
 run SPEC_SCHEDULE=; [ "$(after --speculative-config)" = "{\"method\":\"dflash\",\"model\":\"$D\",\"num_speculative_tokens\":15}" ]
 check "SPEC_SCHEDULE=: a fixed draft count" $?
 
+run DRAFT_SAMPLE=probabilistic:0.65 SPEC_SCHEDULE=
+[ "$(after --speculative-config)" = "{\"method\":\"dflash\",\"model\":\"$D\",\"num_speculative_tokens\":15,\"draft_sample_method\":\"probabilistic\",\"draft_temperature_scale\":0.65}" ]
+check "DRAFT_SAMPLE=probabilistic:0.65: sampled drafts, scaled temperature" $?
+
+run DRAFT_SAMPLE=probabilistic:x; rc=$?; [ "$rc" = 2 ] && [ ! -f "$T/cmd" ]; check "DRAFT_SAMPLE with a bad scale refused" $?
+
+run NO_VIDEO=1 ATTN_BACKEND=TRITON_ATTN
+[ "$(after --limit-mm-per-prompt)" = '{"video":0}' ] && [ "$(after --attention-backend)" = TRITON_ATTN ]
+check "NO_VIDEO=1, ATTN_BACKEND: no video, the backend" $?
+
 run HUMMING=all; [ "$(after --kernel-config)" = '{"linear_backend_per_quant":{"nvfp4_w4a16":"humming","nvfp4_w4a4":"humming"}}' ]
 check "HUMMING=all: W4A4 too" $?
 

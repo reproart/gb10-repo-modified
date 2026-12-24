@@ -73,6 +73,13 @@ LORA_LIBRARY="${LORA_LIBRARY:-}"
 DRAFT="${DRAFT:-dflash}"
 SPEC_K="${SPEC_K:-15}"
 SPEC_SCHEDULE="${SPEC_SCHEDULE-[[1,3,15],[4,15,7],[16,31,3],[32,64,2]]}"
+# How the drafter picks its tokens: "" (vLLM's default, greedy: the argmax, taken as
+# one-hot by the rejection test), probabilistic (it samples, the full draft logits go
+# into the test; more GPU memory), or probabilistic:S (the draft temperature is S x
+# the request's). The model's default sampling is temperature 1.0 (generation_config),
+# where greedy drafts are rejected more often; grumd0 serves with probabilistic:0.65.
+# Not measured here; needs the image to know the fields (a start that does not says so).
+DRAFT_SAMPLE="${DRAFT_SAMPLE:-}"
 
 # NVFP4 linear kernels: w4a16 (the vLLM blog's Spark command: Humming for the
 # weight-only layers, ~15% faster decode than Marlin), all (Humming for the
@@ -91,8 +98,13 @@ KV_DTYPE="${KV_DTYPE:-auto}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-auto}"
 MAX_SEQS="${MAX_SEQS:-64}"
 MAX_BATCHED="${MAX_BATCHED:-8192}"
-# 1: text only (no vision encoder: ~1.2 GB more for the KV cache).
+# 1: text only (no vision encoder: ~1.2 GB more for the KV cache); NO_VIDEO=1 keeps
+# images but refuses video (less memory held for the encoder's video profile).
 LANGUAGE_ONLY="${LANGUAGE_ONLY:-0}"
+NO_VIDEO="${NO_VIDEO:-0}"
+# The target's attention backend (--attention-backend, e.g. FLASHINFER, TRITON_ATTN);
+# "" leaves vLLM's choice. tonyd2wild runs TRITON_ATTN, grumd0 FLASHINFER (on SM86).
+ATTN_BACKEND="${ATTN_BACKEND:-}"
 # Passed through when set (JSON), e.g. tonyd2wild's capture sizes.
 COMPILATION_CONFIG="${COMPILATION_CONFIG:-}"
 
