@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# dequant.sh, probe.sh and run.sh against stubs (no GPU, no docker): `docker`
+# dequant.sh, probe.sh, sft.sh and run.sh against stubs (no GPU, no docker): `docker`
 # records the command it would run. Checks the mounts (each path once: docker
 # refuses a duplicate mount point; the BF16 directory writable for dequant.sh,
 # read-only for probe.sh; MOUNTS overlapping the defaults, paths with a trailing
-# slash), the script and its arguments, NOVENV, and the refusals (a model server
-# running, an existing BF16 copy, no BF16 base, no checkpoint).
+# slash), the script and its arguments (sft.sh: ../../train/sft.py on the BF16 base),
+# NOVENV, and the refusals (a model server running, an existing BF16 copy, no BF16
+# base, no checkpoint).
 #   ./train/test-train.sh
 # shellcheck disable=SC2319  # check takes the status of the test before it
 set -uo pipefail
@@ -71,6 +72,11 @@ run probe.sh MODEL_BF16_DIR="$T/bf16/" MOUNTS="$T/bf16/"; rc=$?
 [ "$rc" = 0 ] && nodup && has "$T/bf16:$T/bf16"
 check "run.sh: a trailing slash is the same path" $?
 
+run sft.sh -- --data hooks.jsonl --name hooks; rc=$?
+[ "$rc" = 0 ] && env_is SCRIPT=../train/sft.py && [ -f "$LANE/../train/sft.py" ] && [ "$(after --model)" = "$T/bf16" ] &&
+  [ "$(after --data)" = hooks.jsonl ] && [ "$(tail -n 1 "$T/cmd")" = hooks ] && has "$T/bf16:$T/bf16:ro" && env_is NOVENV=0 && nodup
+check "sft.sh: ../../train/sft.py on the BF16 base (read-only), the venv, the arguments passed on" $?
+
 run probe.sh STUB_PS=gb10-vllm-muse-glimmer; rc=$?
 [ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "needs the whole box" "$T/out"
 check "run.sh: refuses next to a model server" $?
@@ -82,6 +88,9 @@ check "run.sh: refuses a MOUNTS directory that is not there" $?
 rm -rf "$T/bf16"; run probe.sh; rc=$?
 [ "$rc" != 0 ] && grep -q "no BF16 base" "$T/out"
 check "probe.sh: refuses without the BF16 base" $?
+run sft.sh -- --data x; rc=$?
+[ "$rc" != 0 ] && grep -q "no BF16 base" "$T/out"
+check "sft.sh: refuses without the BF16 base" $?
 
 run dequant.sh MODEL_DIR="$T/none"; rc=$?
 [ "$rc" != 0 ] && grep -q "no checkpoint" "$T/out"
