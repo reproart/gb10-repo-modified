@@ -10,6 +10,7 @@
 #   STRATEGY=dflash2 ./serve.sh        RadixArk's DFlash2 draft
 #   DRAFT_VOCAB=0 ./serve.sh           the MTP draft without the short vocabulary (default: ru)
 #   ABLATE=1 ./serve.sh                abliterated (Heretic's edit basis, applied as the weights load)
+#   PROFILE=1 ./serve.sh               profiler on, for ../bench/profile_decode.py
 #
 # Then, as for the other servers here (same port, bench/ unchanged):
 #   python3 ../bench/perf.py --only decode decode-ru decode-en
@@ -205,6 +206,14 @@ patches=()
 [ "$IMAGE_FIX" = 1 ] && [ "$MULTIMODAL" = 1 ] && patches+=(sglang_qwen_image_alias.py)
 [ "${#patches[@]}" -gt 0 ] && docker_args+=(-v "$Q4_ROOT/patches:/gb10-patches:ro" -e "GB10_PATCHES=${patches[*]}")
 [ -n "$vocab_file" ] && docker_args+=(-v "$(dirname "$vocab_file"):$(dirname "$vocab_file"):ro" -e "GB10_DRAFT_VOCAB=$vocab_file")
+if [ "$PROFILE" = 1 ]; then
+  mkdir -p "$PROFILE_DIR"
+  docker_args+=(-v "$PROFILE_DIR:$PROFILE_DIR")
+  if [ -z "$ADMIN_API_KEY" ]; then
+    ADMIN_API_KEY=$(head -c 24 /dev/urandom | base64 | tr -d '/+=')
+    (umask 077; printf '%s\n' "$ADMIN_API_KEY" > "$CACHE_DIR/admin-api-key")
+  fi
+fi
 docker_args+=(--entrypoint bash)
 [ -t 0 ] && [ -t 1 ] && docker_args+=(-it)
 for e in "${envs[@]}"; do docker_args+=(-e "$e"); done
@@ -262,6 +271,7 @@ fi
 [ "$STRICT_THINKING" = 1 ] && args+=(--enable-strict-thinking)
 [ -n "$CUDA_GRAPH_BS" ] && args+=(--cuda-graph-max-bs-decode "$CUDA_GRAPH_BS")
 [ -n "$API_KEY" ] && args+=(--api-key "$API_KEY")
+[ "$PROFILE" = 1 ] && args+=(--admin-api-key "$ADMIN_API_KEY")
 # shellcheck disable=SC2206  # EXTRA_ARGS is a flag list, split on purpose
 [ -n "$EXTRA_ARGS" ] && args+=($EXTRA_ARGS)
 
@@ -280,6 +290,7 @@ echo "flags   replayssm $([ "$REPLAYSSM" = 1 ] && [ "$STRATEGY" != off ] && echo
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
 for p in "${lora_paths[@]}"; do echo "lora    \"$SERVED_MODEL_NAME:${p%%=*}\" <- ${p#*=}"; done
 [ -n "$ablate_file" ] && echo "ablate  $ablate_file, alpha $ABLATE_ALPHA (log: GB10_ABLATE ... edited N attention writers, M routed experts)"
+[ "$PROFILE" = 1 ] && echo "profile traces to $PROFILE_DIR, admin key in $CACHE_DIR/admin-api-key (python3 ../bench/profile_decode.py)"
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
 echo
 # In the container: the patches, the draft vocabulary as SGLang's token map

@@ -232,6 +232,14 @@ IMAGE_FIX="${IMAGE_FIX:-1}"
 # CUDA_GRAPH_BS: --cuda-graph-max-bs-decode (sojufx: = MAX_RUNNING, 4); empty = SGLang's.
 CUDA_GRAPH_BS="${CUDA_GRAPH_BS:-}"
 
+# PROFILE=1: for ../bench/profile_decode.py (where a decode step's GPU time goes).
+# This image opens /start_profile only with an admin API key: serve.sh makes one,
+# saves it to CACHE_DIR/admin-api-key (mode 600, which profile_decode.py reads)
+# and mounts PROFILE_DIR at the same path, so the server's traces land on the host.
+PROFILE="${PROFILE:-0}"
+PROFILE_DIR="${PROFILE_DIR:-/tmp/gb10-profile}"
+ADMIN_API_KEY="${ADMIN_API_KEY:-}"
+
 MIN_FREE_GIB="${MIN_FREE_GIB:-}"
 EXTRA_ARGS="${EXTRA_ARGS:-}"
 EXTRA_ENV="${EXTRA_ENV:-}"

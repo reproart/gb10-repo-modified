@@ -5,7 +5,8 @@
 # environment, the <image> fix), NVFP4 + DFlash2 (PLE in GPU memory, the draft
 # read-only, block verification, mem 0.65), each of sojufx's flags off, no
 # ReplaySSM without a draft, no <image> fix without images, the CUDA-graph cap,
-# an adapter (the LoRA patch next to the <image> fix); and the refusals (no
+# an adapter (the LoRA patch next to the <image> fix), PROFILE=1 (admin key, trace
+# directory); and the refusals (no
 # draft for DFlash2, a bad strategy).
 #   ./test-lane.sh
 # shellcheck disable=SC2319  # check takes the status of the test before it
@@ -80,6 +81,14 @@ check "CUDA_GRAPH_BS=4 MAX_RUNNING=4: both flags" $?
 run LORA="mine=$L"; rc=$?
 [ "$rc" = 0 ] && has --enable-lora && has "mine=$L" && [ "$(patches)" = "GB10_PATCHES=sglang_qwen4_lora.py sglang_qwen_image_alias.py" ]
 check "an adapter: the LoRA patch next to the <image> fix" $?
+
+run PROFILE=1 PROFILE_DIR="$T/prof"; rc=$?
+key="$(cat "$T/cache/admin-api-key" 2>/dev/null)"
+[ "$rc" = 0 ] && [ -n "$key" ] && [ "$(after --admin-api-key)" = "$key" ] && has "$T/prof:$T/prof" &&
+  [ "$(stat -c %a "$T/cache/admin-api-key")" = 600 ]
+check "PROFILE=1: an admin key (saved, mode 600) and the trace directory mounted" $?
+run; ! has --admin-api-key
+check "no admin key without PROFILE" $?
 
 run STRATEGY=dflash2 DRAFT_DIR="$T/none"; rc=$?
 [ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "no DFlash2 draft" "$T/out"
