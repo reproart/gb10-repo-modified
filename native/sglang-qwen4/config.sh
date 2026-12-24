@@ -63,10 +63,11 @@ API_KEY="${API_KEY:-}"
 SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-qwen4-35b}"
 
 # Speculative decoding, the cookbook's strategies:
-#   mtp      the in-checkpoint MTP head, NEXTN 2 steps / top-1 / 3 verified (the
-#            cookbook's 3/1/4 measured level on code and 3-6% slower on prose:
-#            the head accepts ~2 tokens a round there, a third step is mostly
-#            wasted; MTP_STEPS=3 MTP_DRAFT_TOKENS=4 for the cookbook's)
+#   mtp      the in-checkpoint MTP head, NEXTN 3 steps / top-1 / 4 verified, the
+#            cookbook's. With the updated head (1207, NVFP4, 2026-12-24) it beats
+#            2/1/3 on code (93.2 against 83.0 tok/s, accepting 3.0-3.6 of 4) and is
+#            level on prose (61.3 / 63.2 against 60.5 / 64.2). On the old head 2/1/3
+#            had won by 3-6% on prose (MTP_STEPS=2 MTP_DRAFT_TOKENS=3 for it).
 #   dflash2  RadixArk/Qwen4-35B-A3B-Dflash2 (block 8, BF16 draft KV, block
 #            verification); fp8 / nvfp4 only. Once (weights unchanged since
 #            the first commit):
@@ -74,8 +75,8 @@ SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-qwen4-35b}"
 #                --local-dir /models/RadixArk/Qwen4-35B-A3B-Dflash2
 #   off      plain decode
 STRATEGY="${STRATEGY:-mtp}"
-MTP_STEPS="${MTP_STEPS:-2}"
-MTP_DRAFT_TOKENS="${MTP_DRAFT_TOKENS:-3}"
+MTP_STEPS="${MTP_STEPS:-3}"
+MTP_DRAFT_TOKENS="${MTP_DRAFT_TOKENS:-4}"
 DRAFT_DIR="${DRAFT_DIR:-/models/RadixArk/Qwen4-35B-A3B-Dflash2}"
 DFLASH_BLOCK="${DFLASH_BLOCK:-8}"
 

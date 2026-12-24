@@ -43,7 +43,7 @@ image `a574b8c4d271` (SGLang 0.5.24.dev1+gcd1dc28; it chose an FP4 KV cache,
 | DFlash2 (RadixArk, block 8, mem 0.65) | **91.4** (5.1) | 32.1 (1.6) | 39.9 (2.0) |
 | MTP + own 32K list, thinking on | 64.8 (2.8) | **47.9** (1.9) | **50.2** (2.2) |
 | DFlash2, thinking on | **89.0** (3.2-6.6) | 38.4 (1.6) | 44.0 (2.3) |
-| MTP **2/1/3** + own 32K list, thinking on (default) | 64.8 (2.5) | **50.9** (1.9) | **51.8** (2.0) |
+| MTP **2/1/3** + own 32K list, thinking on (the default until 2026-12-24) | 64.8 (2.5) | **50.9** (1.9) | **51.8** (2.0) |
 
 A list pays for itself because the MTP draft shares the model's 248,320-row
 BF16 head: 1.0 GB read per draft step, 3 steps a round, against 0.27 GB for
@@ -71,7 +71,8 @@ measured yet: NVFP4, HumanEval.
 MTP 2 steps / 3 verified against the cookbook's 3 / 4 (thinking on): the same
 on code (64.8, accepting 2.5 instead of 2.8 at a cheaper round), +6% on
 Russian, +3% on English, as the head accepts ~2 tokens a round on prose and
-the third draft step was mostly wasted. 2/1/3 is the default since.
+the third draft step was mostly wasted. That was the old head; with the updated one 3/1/4 is the
+default again (below).
 
 One server at a time: `serve.sh` refuses next to the SGLang service or any
 other model container, and they refuse next to it.
@@ -374,8 +375,28 @@ Measured 2026-12-24: NVFP4 at `b5e5f103` (the new MTP head), sojufx's flags on (
   compacted (no passwordless sudo for `../scripts/mem-prep.sh`); the MTP one with 96.6 GiB free.
   Next: the DFlash2 row again after `../scripts/mem-prep.sh sudoers`, and `REPLAYSSM=0` for its
   share.
-- **MTP accepts 2.6-2.9 of 3 on code:** 2 draft steps are the cap there, so
-  `MTP_STEPS=3 MTP_DRAFT_TOKENS=4` is worth a run with the new head.
+- **MTP accepts 2.6-2.9 of 3 on code:** 2 draft steps are the cap there.
+
+Second round, the same day, every server started after `../scripts/mem-prep.sh` dropped the page
+cache and compacted memory (118 GiB free, 87-93 GiB in 2 MiB+ blocks):
+
+| | code | Russian prose | English prose |
+|---|---|---|---|
+| NVFP4, DFlash2 | 114.9 (4.9-5.3) | 42.1 (1.6-1.9) | 55.0 (2.0-2.1) |
+| NVFP4, DFlash2, `REPLAYSSM=0` | 111.2 (4.5-5.5) | 40.8 (1.6-1.9) | 55.9 (2.2-2.8) |
+| NVFP4, MTP **3/1/4** + own 32K list (the default since) | **93.2** (3.0-3.6) | **61.3** (2.0-2.3) | 63.2 (2.2) |
+
+- **Memory state was not the gap:** with a clean start DFlash2 decodes 114.9 against 120.6;
+  single-stream code spreads 107-130 between runs.
+- **ReplaySSM:** +3% code and Russian at one stream, English level, about the spread. Kept on:
+  sojufx measured its gain at 4 streams.
+- **MTP 3/1/4 with the new head:** +12% code over 2/1/3 (accepting 3.0-3.6 of 4), prose level.
+  It is the default now (`MTP_STEPS=2 MTP_DRAFT_TOKENS=3` goes back).
+- **sojufx's 182 / 79 still stands apart** from 115 / 55. What is left that differs: their server
+  shape (`MAX_RUNNING=4 CUDA_GRAPH_BS=4 CONTEXT_LENGTH=262144 CHUNKED_PREFILL=8192`, no
+  `--enable-multimodal`, no `--enable-metrics`, no `--prefill-decode-interval`) and the benchmark
+  (sparkDash, 400 tokens, their prompts). Running this directory with their shape separates the
+  two; `../bench/profile_decode.py` shows where a DFlash2 round's ~45 ms go.
 
 The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
 

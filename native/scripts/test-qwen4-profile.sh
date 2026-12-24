@@ -60,10 +60,10 @@ env_has TORCH_CUDA_ARCH_LIST=12.1a && env_has CUTE_DSL_ARCH=sm_121a && env_has G
 check "default: the 12.1a arch environment, the <image> hook on, patches/ on PYTHONPATH" $?
 
 run STRATEGY=mtp; rc=$?
-[ "$rc" = 0 ] && [ "$(after --speculative-algorithm)" = NEXTN ] && [ "$(after --speculative-num-steps)" = 2 ] &&
-  [ "$(after --speculative-num-draft-tokens)" = 3 ] && [ "$(after --speculative-token-map)" = "$VPT" ] &&
+[ "$rc" = 0 ] && [ "$(after --speculative-algorithm)" = NEXTN ] && [ "$(after --speculative-num-steps)" = 3 ] &&
+  [ "$(after --speculative-num-draft-tokens)" = 4 ] && [ "$(after --speculative-token-map)" = "$VPT" ] &&
   ! has --speculative-draft-model-path && has --enable-linear-replayssm-spec
-check "STRATEGY=mtp: NEXTN 2/1/3 with Qwen4's 32K draft vocabulary, no draft model" $?
+check "STRATEGY=mtp: NEXTN 3/1/4 with Qwen4's 32K draft vocabulary, no draft model" $?
 
 run STRATEGY=mtp DRAFT_VOCAB=0; rc=$?
 [ "$rc" = 0 ] && ! has --speculative-token-map
