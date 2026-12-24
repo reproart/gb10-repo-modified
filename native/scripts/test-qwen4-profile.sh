@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# models/qwen4-35b.sh through scripts/serve-sglang.sh against stubs (no GPU, no
+# SGLang): a stand-in venv whose python records the sglang.launch_server command
+# and the server's environment. Checks the default (NVFP4 + DFlash2, sojufx's
+# flags, the arch environment, the <image> fix hook), MTP with the draft
+# vocabulary, FP8, every flag off, an adapter (the LoRA hook), the refusals, and
+# what the installer reads from the profile (SGLang 1.0.1, the cu134 index, no
+# CUDA 13.0 hold) against the default profile (the hold kept).
+#   scripts/test-qwen4-profile.sh
+# shellcheck disable=SC2319  # check takes the status of the test before it
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+fails=0
+check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
+
+N="$T/nvfp4"; F="$T/fp8"; D="$T/draft"; L="$T/lora"; W="$T/work"
+mkdir -p "$N" "$F" "$D" "$L" "$W/venv-sglang-1.0.1/bin" "$W/cache" "$T/bin"
+for d in "$N" "$F" "$D"; do echo '{}' > "$d/config.json"; done
+printf '{"peft_type": "LORA", "r": 8, "target_modules": ["q_proj", "o_proj"]}' > "$L/adapter_config.json"
+cat > "$W/venv-sglang-1.0.1/bin/python" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = -m ] && [ "${2:-}" = sglang.launch_server ]; then
+  shift 2; printf '%s\n' "$@" > "$STUB/cmd"; env > "$STUB/env"; exit 0
+fi
+exec python3 "$@"
+EOF
+chmod +x "$W/venv-sglang-1.0.1/bin/python"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/docker"; chmod +x "$T/bin/docker"
+# MTP's draft vocabulary, as model_env names its .pt (converted already: no torch here)
+V="$ROOT/sglang-qwen4/draft-vocab-32768.json"
+VPT="$W/cache/qwen4-draft-vocab-$(md5sum < "$V" | cut -c1-12).pt"
+: > "$VPT"
+PORT_FREE=$((20000 + RANDOM % 20000))
+
+run() {  # run [VAR=value ...]
+  rm -f "$T/cmd" "$T/env"
+  env -u PYTHONPATH PATH="$T/bin:$PATH" STUB="$T" PROFILE=qwen4-35b GB10_WORKDIR="$W" MEM_PREP=0 MIN_FREE_GIB=0 \
+    NOSWAP=0 CPUSET= PORT="$PORT_FREE" MODEL_DIR="$N" DFLASH_DIR="$D" "$@" "$ROOT/scripts/serve-sglang.sh" > "$T/out" 2>&1
+}
+has() { grep -qxF -- "$1" "$T/cmd" 2>/dev/null; }
+after() { grep -A1 -xF -- "$1" "$T/cmd" 2>/dev/null | sed -n 2p; }
+env_has() { grep -qxF -- "$1" "$T/env" 2>/dev/null; }
+
+run; rc=$?
+[ "$rc" = 0 ] && [ "$(after --model-path)" = "$N" ] && has --no-ple-offload-embedding &&
+  [ "$(after --speculative-algorithm)" = DFLASH ] && [ "$(after --speculative-draft-model-path)" = "$D" ] &&
+  [ "$(after --speculative-dflash-block-size)" = 8 ] && has --speculative-use-block-verification &&
+  [ "$(after --mem-fraction-static)" = 0.65 ] && [ "$(after --kv-cache-dtype)" = bf16 ] &&
+  [ "$(after --served-model-name)" = qwen4-35b ]
+check "default: NVFP4 (PLE in GPU memory), DFlash2 block 8 with block verification, mem 0.65, BF16 KV" $?
+has --enable-linear-replayssm-spec && [ "$(after --mamba-track-interval)" = 1024 ] &&
+  [ "$(after --hybrid-cache-checkpoints-level)" = 3 ] && has --sleep-on-idle && has --enable-strict-thinking &&
+  has --enable-cache-report && [ "$(after --qsa-indexer-dtype)" = fp8_e4m3 ] && [ "$(after --mamba-ssm-dtype)" = bfloat16 ] &&
+  [ "$(after --linear-attn-decode-backend)" = flashinfer ] && has --enable-multimodal && [ "$(after --tool-call-parser)" = qwen4 ]
+check "default: sojufx's flags, the cookbook's QSA / GDN settings, images, qwen4 parsers" $?
+env_has TORCH_CUDA_ARCH_LIST=12.1a && env_has CUTE_DSL_ARCH=sm_121a && env_has GB10_QWEN_IMAGE_ALIAS=1 &&
+  ! env_has GB10_QWEN4_LORA=1 && grep -q "^PYTHONPATH=$ROOT/patches" "$T/env"
+check "default: the 12.1a arch environment, the <image> hook on, patches/ on PYTHONPATH" $?
+
+run STRATEGY=mtp; rc=$?
+[ "$rc" = 0 ] && [ "$(after --speculative-algorithm)" = NEXTN ] && [ "$(after --speculative-num-steps)" = 2 ] &&
+  [ "$(after --speculative-num-draft-tokens)" = 3 ] && [ "$(after --speculative-token-map)" = "$VPT" ] &&
+  ! has --speculative-draft-model-path && has --enable-linear-replayssm-spec
+check "STRATEGY=mtp: NEXTN 2/1/3 with Qwen4's 32K draft vocabulary, no draft model" $?
+
+run STRATEGY=mtp DRAFT_VOCAB=0; rc=$?
+[ "$rc" = 0 ] && ! has --speculative-token-map
+check "DRAFT_VOCAB=0: no token map" $?
+
+run WEIGHTS=fp8 MODEL_DIR="$F" STRATEGY=mtp; rc=$?
+[ "$rc" = 0 ] && [ "$(after --model-path)" = "$F" ] && ! has --no-ple-offload-embedding && [ "$(after --mem-fraction-static)" = 0.60 ]
+check "WEIGHTS=fp8 with MTP: PLE in unified memory, mem 0.60" $?
+
+run STRATEGY=off REPLAYSSM=0 MAMBA_TRACK= CACHE_LEVEL= SLEEP_ON_IDLE=0 STRICT_THINKING=0 ARCH_ENV=0 IMAGE_FIX=0; rc=$?
+[ "$rc" = 0 ] && ! has --speculative-algorithm && ! has --enable-linear-replayssm-spec && ! has --mamba-track-interval &&
+  ! has --hybrid-cache-checkpoints-level && ! has --sleep-on-idle && ! has --enable-strict-thinking &&
+  ! env_has TORCH_CUDA_ARCH_LIST=12.1a && ! env_has GB10_QWEN_IMAGE_ALIAS=1
+check "everything off: no draft, none of sojufx's flags, no arch environment, no hook" $?
+
+run LORA="mine=$L"; rc=$?
+[ "$rc" = 0 ] && has --enable-lora && has "mine=$L" && has --lora-strict-loading && env_has GB10_QWEN4_LORA=1
+check "an adapter: --enable-lora, strict loading, the LoRA hook" $?
+
+run STRATEGY=eagle; rc=$?
+[ "$rc" != 0 ] && [ ! -f "$T/cmd" ]
+check "refuses an unknown strategy" $?
+run DFLASH_DIR="$T/none"; rc=$?
+[ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "no checkpoint at $T/none" "$T/out"
+check "refuses DFlash2 without the draft" $?
+run LORA=justaname; rc=$?
+[ "$rc" != 0 ] && [ ! -f "$T/cmd" ]
+check "refuses a LORA item that is not NAME=DIR" $?
+
+# What 01-install.sh reads from the profile
+# shellcheck disable=SC2016  # expanded by the inner bash
+inst='. "$0/scripts/lib/config.sh"; echo "$SGLANG_VERSION|$SGLANG_INDEX|${SGLANG_CONSTRAINTS-HOLD}"'
+got="$(env -u SGLANG_CONSTRAINTS -u SGLANG_INDEX -u SGLANG_VERSION PROFILE=qwen4-35b bash -c "$inst" "$ROOT")"
+[ "$got" = "1.0.1|https://download.pytorch.org/whl/cu134|" ]
+check "install: SGLang 1.0.1, the cu134 index, the CUDA 13.0 hold dropped ($got)" $?
+got="$(env -u SGLANG_CONSTRAINTS -u SGLANG_INDEX -u SGLANG_VERSION PROFILE=qwen3.8-27b bash -c "$inst" "$ROOT")"
+[ "${got##*|}" = HOLD ]
+check "install: other profiles keep the hold ($got)" $?
+
+if [ "$fails" = 0 ]; then echo "all ok"; else echo "$fails failed"; exit 1; fi
