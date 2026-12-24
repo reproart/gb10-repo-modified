@@ -182,6 +182,80 @@ tok/s after 32K of context.
 The LoRA's cost on Spark has not been measured: the adapter's own work, plus the unfused output
 gate. A rank-1 adapter on 104 writers reads ~7.5 MB a step against ~17 GB.
 
+## Training adapters against the served weights (`train/`)
+
+An adapter trained on the BF16 release and served on the NVFP4 weights spends part of itself on
+the difference between the two. How large it is, measured here on 5 writers: `o_proj` of
+layers 0, 27, 51 and `down_proj` of layers 0, 27, read by HTTP range from the pinned NVFP4 and
+the BF16 release `4bc2b40`:
+
+| | Relative to the BF16 weights |
+|---|---|
+| Meta's NVFP4 − BF16 | 0.095 |
+| round-to-nearest of BF16 into NVFP4 (Meta's own block scales) − BF16 | 0.095 |
+| Meta's NVFP4 − that rounding | 0.031-0.040 |
+| Meta's codes equal to the rounding's | 97.6-98.4% (the rest one grid step away) |
+
+**What it means:**
+- The NVFP4 checkpoint is, to 98% of its codes, the BF16 release rounded to 4 bits with Meta's
+  scales.
+- What separates serving from the BF16 release is mostly that rounding itself: ~9.5% of every
+  weight. QAD's own changes come on top and are small.
+- The 2% of codes that differ fit BF16 rounding of the QAD model's weights crossing a grid
+  boundary, so the BF16 release may be those weights rather than an untouched teacher. That
+  reading is not checked.
+
+Either way, the adapter should learn against the rounded weights. `train/` makes that base and
+probes training on it:
+
+```bash
+./train/dequant.sh            # Meta's NVFP4 -> BF16 of the same values (~62 GB) into MODEL_BF16_DIR
+./train/probe.sh              # load in transformers 5.27.1, fake-quantized MLP inputs, LoRA r16, steps at 512 / 2048 / 4096
+./train/probe.sh --logprobs-only --no-fakequant
+LORAS=none ./serve.sh         # then, on the host, the training numerics against vLLM's:
+python3 train/muse_lora_probe.py compare --logprobs ~/.cache/gb10-train/muse-probe-out/base-logprobs-fq.json
+python3 train/muse_lora_probe.py compare --logprobs ~/.cache/gb10-train/muse-probe-out/base-logprobs-nofq.json
+LORAS="probe=$HOME/.cache/gb10-train/muse-probe-out/adapter" ./serve.sh    # the probe's adapter, served
+```
+
+**`lora/dequant_base.py`** writes every tensor of the BF16 release under its name, so
+transformers' `MuseGlimmerForConditionalGeneration` loads it:
+- **NVFP4:** E2M1 x E4M3 block scale x FP32 tensor scale, rounded once to BF16, at most 2^-8
+  relative; the largest rounding is printed.
+- **MXFP8** vision layers: exact.
+- **Norms and other BF16 tensors:** copied.
+- **The MLPs' static input scales** go to `act_scales.safetensors`, with `provenance.json` beside
+  them.
+
+**`train/muse_lora_probe.py`** mirrors vLLM's arithmetic:
+- **MLP inputs:** the base layers see NVFP4-rounded inputs (vLLM's rule: global 1 / input_scale,
+  an E4M3 scale per 16, E2M1 codes; gate and up share the larger scale, as vLLM fuses them).
+- **LoRA branches:** they see the BF16 input, as vLLM's LoRA layers take it
+  (`requires_unquantized_input`). Gradients go straight through the rounding.
+- **Targets:** q/k/v/o and the MLP of the 52 text layers, 364 modules. Not the attention's output
+  gate (`self_attn.gate_proj`, which vLLM's naming would take for the MLP's gate) and not the
+  vision tower, whose q/k/v share the names.
+
+`compare` scores the same 300 tokens on the running server (`prompt_logprobs`). The fake-quantized
+dump should sit closer to vLLM than the BF16-input one.
+
+`train/test_probe_cpu.py` runs the probe on CPU with a tiny random model of the same class
+(transformers 5.27.1, peft 0.22.0). It checks:
+- the fake quantization against vLLM's reference rule;
+- the hooks under the adapters;
+- the module output, base(fq(x)) + B A x;
+- the targets, the falling loss, the saved adapter.
+
+`lora/test_dequant_base.py` checks the conversion.
+
+**Memory on the Spark, an estimate:**
+- the BF16 base: ~60 GB;
+- LoRA r16 on 364 modules, ~96M parameters, with AdamW: ~1.5 GB;
+- activations with checkpointing: a few GB at 4K;
+- the 202K-vocabulary logits in FP32: ~3.3 GB at 4K.
+
+That is ~70-80 GB of the 121, so it should fit. The probe says.
+
 ## LoRA "hooks" of our own
 
 The default adapter shows the cheapest kind: a **directional edit**, rank 1 per writer, servable
@@ -210,8 +284,8 @@ The steps after it, in order:
    servable the same way. Many such hooks fit in one adapter, one rank each. That is the closest
    native form of "the LoRA holds cues, the ZIM holds the facts". Needs the keys' covariance from
    activations, as in step 1.
-3. **Trained adapters (SFT / preference).** PEFT on the BF16 checkpoint, served on NVFP4 via
-   `LORAS`. spellbreak trained r = 32 on q / k / v / o this way.
+3. **Trained adapters (SFT / preference).** PEFT on the NVFP4 weights dequantized to BF16, with
+   the MLP inputs fake-quantized (`train/`, next section up), served on NVFP4 via `LORAS`. spellbreak trained r = 32 on q / k / v / o this way.
    - Keep to the modules vLLM maps: `q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj` +
      `up_proj` (MLP), `down_proj`.
    - Leave out the attention's output gate (`self_attn.gate_proj`), as spellbreak did
@@ -230,3 +304,6 @@ The steps after it, in order:
 | `serve.sh` | the server; `DETACH=1` in the background |
 | `test-lane.sh` | `serve.sh` against stubs |
 | `lora/edit_to_lora.py`, `lora/test_edit_to_lora.py` | a directional edit as a PEFT LoRA on NVFP4 / BF16 weights; its test |
+| `lora/dequant_base.py`, `lora/test_dequant_base.py` | the NVFP4 checkpoint as BF16 of the same values + the MLP input scales; its test |
+| `train/dequant.sh`, `train/probe.sh`, `train/run.sh` | make that base; the training probe; the runner (the serving image + transformers 5.27.1 / peft 0.22.0) |
+| `train/muse_lora_probe.py`, `train/test_probe_cpu.py` | the probe (fake-quantized MLP inputs, LoRA, steps, logprobs vs vLLM); its CPU test |

@@ -108,6 +108,12 @@ ATTN_BACKEND="${ATTN_BACKEND:-}"
 # Passed through when set (JSON), e.g. tonyd2wild's capture sizes.
 COMPILATION_CONFIG="${COMPILATION_CONFIG:-}"
 
+# Training (train/): the NVFP4 weights dequantized to BF16 (train/dequant.sh writes them,
+# ~62 GB), the base LoRA adapters are trained against; TRAIN_CACHE holds the venv
+# (transformers 5.27.1, peft 0.22.0 on the image's torch), runs and logs.
+MODEL_BF16_DIR="${MODEL_BF16_DIR:-/models/gb10/Muse-Glimmer-1.5-30B-NVFP4-as-BF16}"
+TRAIN_CACHE="${TRAIN_CACHE:-$HOME/.cache/gb10-train}"
+
 # JIT kernel and compile caches, kept between runs (the container runs as root).
 CACHE_DIR="${CACHE_DIR:-$HOME/.cache/gb10-vllm-muse-glimmer}"
 
