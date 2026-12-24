@@ -175,21 +175,24 @@ SSM_DTYPE="${SSM_DTYPE:-bfloat16}"
 GDN_PREFILL="${GDN_PREFILL:-flashinfer}"
 GDN_DECODE="${GDN_DECODE:-flashinfer}"
 
-# --kv-cache-dtype for the 10 QSA layers. bf16 (default): the KV is small here
+# --kv-cache-dtype for the 10 QSA layers. fp8_e4m3 (default since 2026-12-24): measured at
+# 262K, bench/needle.py recalled 8/8 facts at 253K tokens (5-95% depth), the pool holds ~1.27M
+# tokens (~5 streams of 254K at mem 0.65), decode level with bf16 (125.2 / 84.1 / 87.5 tok/s
+# against 128.8 / 83.0 / 87.2, MTP + FP8 hooks). bf16: the KV is small here
 # (2 KV heads x 256 x K and V x 10 layers = ~20 KB a token in BF16, ~5 GB for
 # 256K tokens), so a 4-bit cache saves little and risks quality on long
 # contexts. "auto" is the image's own choice: SGLang's qwen4 branch turns auto
 # into fp4_e4m3_block16 on Blackwell unless the draft names its own KV dtype
 # (arg_groups/model_overrides/qwen4_exp.py), so MTP ran FP4 KV and DFlash2
-# (--speculative-draft-kv-cache-dtype bf16) BF16. fp8_e4m3 halves it again
-# (not run here).
-KV_DTYPE="${KV_DTYPE:-bf16}"
+# (--speculative-draft-kv-cache-dtype bf16) BF16. fp8_e4m3 halves bf16's.
+KV_DTYPE="${KV_DTYPE:-fp8_e4m3}"
 
 # --mem-fraction-static; empty = the cookbook's value for WEIGHTS and STRATEGY.
 MEM_FRACTION="${MEM_FRACTION:-}"
 MAX_RUNNING="${MAX_RUNNING:-}"
-# The context; empty = the model's 1M (the KV pool sets what fits).
-CONTEXT_LENGTH="${CONTEXT_LENGTH:-}"
+# The context: 262144 by default (needle 8/8 at 253K, above); empty = the model's 1M (the
+# KV pool sets what fits).
+CONTEXT_LENGTH="${CONTEXT_LENGTH-262144}"
 PREFILL_DECODE_INTERVAL="${PREFILL_DECODE_INTERVAL-1}"
 CHUNKED_PREFILL="${CHUNKED_PREFILL:-}"
 # Image and video input (the vision tower); 0 = text only.

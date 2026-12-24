@@ -44,8 +44,11 @@ patches() { grep -x 'GB10_PATCHES=.*' "$T/cmd" 2>/dev/null | head -1; }
 
 run; rc=$?
 [ "$rc" = 0 ] && [ "$(after --model-path)" = "$M" ] && [ "$(after --speculative-algorithm)" = NEXTN ] &&
-  [ "$(after --mem-fraction-static)" = 0.65 ] && [ "$(after --kv-cache-dtype)" = bf16 ] && has --no-ple-offload-embedding
-check "default: NVFP4 (PLE in GPU memory), MTP, mem 0.65, BF16 KV" $?
+  [ "$(after --mem-fraction-static)" = 0.65 ] && [ "$(after --kv-cache-dtype)" = fp8_e4m3 ] && has --no-ple-offload-embedding &&
+  [ "$(after --context-length)" = 262144 ]
+check "default: NVFP4 (PLE in GPU memory), MTP, mem 0.65, FP8 KV, 262K context" $?
+run KV_DTYPE=bf16 CONTEXT_LENGTH=; [ "$(after --kv-cache-dtype)" = bf16 ] && ! has --context-length
+check "KV_DTYPE=bf16 CONTEXT_LENGTH=: BF16 KV, the model's own context" $?
 run WEIGHTS=fp8; rc=$?
 [ "$rc" = 0 ] && [ "$(after --mem-fraction-static)" = 0.60 ] && ! has --no-ple-offload-embedding
 check "WEIGHTS=fp8: PLE in unified memory, mem 0.60" $?

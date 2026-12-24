@@ -63,13 +63,15 @@ run; rc=$?
   [ "$(after --speculative-algorithm)" = NEXTN ] && [ "$(after --speculative-num-steps)" = 3 ] &&
   [ "$(after --speculative-num-draft-tokens)" = 4 ] && [ "$(after --speculative-token-map)" = "$VPT" ] &&
   ! has --speculative-draft-model-path && has --enable-linear-replayssm-spec &&
-  [ "$(after --mem-fraction-static)" = 0.65 ] && [ "$(after --kv-cache-dtype)" = bf16 ] &&
-  [ "$(after --served-model-name)" = qwen4-35b ]
-check "default: NVFP4 (PLE in GPU memory), MTP 3/1/4 with Qwen4's 32K draft vocabulary, mem 0.65, BF16 KV" $?
+  [ "$(after --mem-fraction-static)" = 0.65 ] && [ "$(after --kv-cache-dtype)" = fp8_e4m3 ] &&
+  [ "$(after --context-length)" = 262144 ] && [ "$(after --served-model-name)" = qwen4-35b ]
+check "default: NVFP4 (PLE in GPU memory), MTP 3/1/4 with Qwen4's 32K draft vocabulary, mem 0.65, FP8 KV, 262K" $?
+run KV_DTYPE=bf16 CONTEXT_LENGTH=; [ "$(after --kv-cache-dtype)" = bf16 ] && ! has --context-length
+check "KV_DTYPE=bf16 CONTEXT_LENGTH=: BF16 KV, the model's own context" $?
 run STRATEGY=dflash2; rc=$?
 [ "$rc" = 0 ] && [ "$(after --speculative-algorithm)" = DFLASH ] && [ "$(after --speculative-draft-model-path)" = "$D" ] &&
   [ "$(after --speculative-dflash-block-size)" = 8 ] && has --speculative-use-block-verification &&
-  [ "$(after --mem-fraction-static)" = 0.65 ] && [ "$(after --kv-cache-dtype)" = bf16 ] &&
+  [ "$(after --mem-fraction-static)" = 0.65 ] && [ "$(after --kv-cache-dtype)" = fp8_e4m3 ] &&
   [ "$(after --served-model-name)" = qwen4-35b ]
 check "STRATEGY=dflash2: block 8 with block verification, mem 0.65" $?
 run; rc=$?
