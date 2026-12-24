@@ -13,8 +13,10 @@
 # SGLang 1.0.1 (2026-12-22) lists Qwen4-35B-A3B among its new models; its cookbook
 # (docs/cookbook/autoregressive/Qwen/Qwen4-35B-A3B.mdx) covers DGX Spark, and its
 # verified NVFP4 cell is this profile's MTP flags. Its aarch64 wheels exist for
-# every dependency; sglang-kernel's aarch64 build carries sm_121a. Not run on a
-# Spark yet.
+# every dependency; sglang-kernel's aarch64 build carries sm_121a. Needs
+# python3.12-dev (Python.h for Triton). Runs on driver 580 (2026-12-24): DFlash2
+# 98.5 tok/s code / 40.2 Russian / 56.8 English, MTP 3/1/4 88.6 / 58.5 / 61.4;
+# the Docker lane's day-0 image is 3-14% faster on the same flags (../README.md).
 #
 # CUDA: SGLang 1.0.1 needs PyTorch 2.15 built for CUDA 13.4 (download.pytorch.org
 # cu134), and torch 2.15 needs nvJitLink 13.2 or newer, so the CUDA 13.0 hold of
