@@ -519,7 +519,24 @@ The native profile has the same knob as an import hook (`../patches/gb10_qwen4.p
 
 The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
 
-## FP8 KV cache, a 262K window, thinking budgets (to measure)
+## FP8 KV cache, a 262K window, thinking budgets
+
+Measured 2026-12-24 on the defaults (NVFP4 + FP8 hooks + MTP) with `KV_DTYPE=fp8_e4m3
+CONTEXT_LENGTH=262144`:
+- **`needle.py --seed 1`: 8/8 facts recalled** at 252,806 prompt tokens, 5% to 95% depth,
+  thinking off; 89.7 s end to end (prefill ~3,150 tok/s).
+- **`longctx.py --ctx 250000 --streams 1 2 --gen 1000`:** one stream TTFT 80.2 s; two resident
+  at once (peak KV 40%); **the pool holds ~1.27M tokens, ~5 streams of 254K** at mem 0.65. Prefill
+  is one sequence at a time, so the second stream waits for the first (TTFT 161 s).
+- **`think_budget.py`: every budget kept, with MTP drafting:** 128 -> 129 reasoning tokens, 0 -> 1,
+  2048 / 512 above the model's own length (100-350 here). An answer came after every cut; 14 of
+  15 right (budget 0, the train problem: 15:35 instead of 14:35). The model moves its working
+  into the answer once cut (answer tokens 326 -> 353 at 0, 379 -> 464 at 128), so a budget
+  trims the reasoning block more than the total.
+- Not measured yet: decode speed with FP8 KV at short contexts (`perf.py`), the same needle on
+  BF16 KV.
+
+The commands:
 
 ```bash
 KV_DTYPE=fp8_e4m3 CONTEXT_LENGTH=262144 ./serve.sh   # boot log: max_total_num_tokens = the KV pool
