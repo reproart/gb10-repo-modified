@@ -1033,7 +1033,8 @@ list alone is +20-26%. sojufx's flags are knobs there now (on by default), and
 the pins moved to Qwen's updated MTP head. NVFP4 (2026-12-24): DFlash2 120.6
 tok/s code, MTP 60.5 Russian / 64.2 English (+28-42% on FP8). With the BF16 dense layers
 and heads in FP8 at load (`FP8_SIDE`, `FP8_HEAD`): MTP 128.8 code / 83.0 Russian / 87.2
-English, DFlash2 134.2 code; HumanEval 93.9% (MTP + FP8, thinking off). The same model natively on SGLang 1.0.1: `models/qwen4-35b.sh`. `train/` holds the LoRA training probe for it
+English, DFlash2 134.2 code; HumanEval 93.9% thinking off, 97.6% (98.2% without the one
+truncated) thinking on (MTP + FP8). The same model natively on SGLang 1.0.1: `models/qwen4-35b.sh`. `train/` holds the LoRA training probe for it
 (`train/probe.sh`: transformers 5.26 on the FP8 checkpoint, PEFT on attention
 and GDN, memory and speed per sequence length).
 
@@ -1329,7 +1330,7 @@ scripts/       00-check-host · 01-install · serve-sglang · install-service ·
                mem-watch: a line a minute on what holds the memory (for earlyoom kills)
                build-manifest · lib/config.sh (shared defaults)
 requirements/  one lock per SGLang version (sglang-<ver>-<arch>-py<py>.txt) · constraints-cuda130.txt
-bench/         common.py · perf.py · longctx.py · profile_decode.py (GPU time per kernel group; --prefill N) · lora_check.py (LoRA adapters: routing, answers, speed) · draft_vocab.py (a draft-vocabulary list from the served model's answers)
+bench/         common.py · perf.py · longctx.py · profile_decode.py (GPU time per kernel group; --prefill N) · lora_check.py (LoRA adapters: routing, answers, speed) · draft_vocab.py (a draft-vocabulary list from the served model's answers) · needle.py (facts hidden at depths of a long prompt: KV precision at length) · think_budget.py (per-request thinking budgets kept or not)
                consistency.py (tool-call examples, greedy determinism, prefix-cache hits) · answers.py
 results/       RESULTS.md: all measurements (Docker build)
                BUILD-MANIFEST.md: the build behind them
