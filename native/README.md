@@ -784,14 +784,15 @@ release with the model. The Docker lane on the day-0 image is
 ```bash
 scripts/test-qwen4-profile.sh       # the profile against stubs (13 checks)
 ./serve.sh qwen4-35b install        # SGLang 1.0.1 into venv-sglang-1.0.1
-./serve.sh qwen4-35b                # NVFP4 + DFlash2, sojufx's flags; "qwen4-35b" on :8888
-STRATEGY=mtp ./serve.sh qwen4-35b   # the MTP head with Qwen4's 32K draft vocabulary
+./serve.sh qwen4-35b                # NVFP4 + FP8 hooks, MTP 3/1/4, sojufx's flags; "qwen4-35b" on :8888
+STRATEGY=dflash2 ./serve.sh qwen4-35b   # RadixArk's DFlash2 draft (bare code)
 python3 bench/perf.py --only decode decode-ru decode-en
 ```
 
-- **Defaults:** RadixArk's NVFP4 (`b5e5f103`, with Qwen's updated MTP head) and the DFlash2 draft,
-  as in [sojufx's recipe](https://github.com/sojufx/Qwen4-35B-A3B-NVFP4-DGX-Spark-Recipe)
-  (182 tok/s code there). Their stock flags (ReplaySSM verify, GDN checkpoints every 1024 tokens
+- **Defaults:** RadixArk's NVFP4 (`b5e5f103`, with Qwen's updated MTP head), MTP 3/1/4 and its BF16
+  layers and heads in FP8 at load (`FP8_*=auto`, since 2026-12-24, as `sglang-qwen4/`; the DFlash2
+  draft of [sojufx's recipe](https://github.com/sojufx/Qwen4-35B-A3B-NVFP4-DGX-Spark-Recipe),
+  182 tok/s code there, is `STRATEGY=dflash2`). Their stock flags (ReplaySSM verify, GDN checkpoints every 1024 tokens
   at level 3, sleep on idle, strict thinking budgets, the 12.1a arch environment) are knobs, on
   by default. `WEIGHTS=fp8`, `STRATEGY=mtp|off`.
 - **CUDA:** 1.0.1 needs PyTorch 2.15 for CUDA 13.4, which needs nvJitLink 13.2+, so this profile
@@ -1023,8 +1024,8 @@ diagnosed yet.
 [`sglang-qwen4/`](sglang-qwen4/README.md) serves `Qwen/Qwen4-35B-A3B` (35B
 MoE, ~3B active, GDN + QSA hybrid, n-gram embeddings, images and video,
 Apache-2.0) in `lmsysorg/sglang:qwen4`, pinned in `image.lock`, with the
-SGLang cookbook's DGX Spark recipe as knobs: FP8 (default), RadixArk's NVFP4
-or BF16 weights (`WEIGHTS`), the MTP head or RadixArk's DFlash2 draft
+SGLang cookbook's DGX Spark recipe as knobs: RadixArk's NVFP4 (default since
+2026-12-24, with its BF16 layers and heads in FP8 at load), FP8 or BF16 weights (`WEIGHTS`), the MTP head or RadixArk's DFlash2 draft
 (`STRATEGY`). Its tokenizer is Flash-Next's, so `DRAFT_VOCAB=ru|en` reuses
 Flash-Next's draft lists, `ru` by default. Measured (FP8, MTP + `ru` list,
 one stream): 65.4 tok/s code, 46.7 Russian prose, 48.7 English prose; the

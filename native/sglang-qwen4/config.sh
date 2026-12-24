@@ -5,7 +5,7 @@
 # directory runs it, pinned by digest, with the cookbook's DGX Spark recipe as
 # knobs, as ../sglang-inkling/ and ../sglang-gigachat4/ run theirs.
 # Source it, don't run it. Every value is "${VAR:-default}":
-#   WEIGHTS=nvfp4 STRATEGY=dflash2 ./serve.sh
+#   STRATEGY=dflash2 WEIGHTS=fp8 ./serve.sh
 
 Q4_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -46,7 +46,10 @@ MEM_PREP="${MEM_PREP:-1}"
 #     --local-dir /models/Qwen/Qwen4-35B-A3B-FP8
 # Over an older download, the same command fetches only the files that changed.
 # Apache-2.0. Mounted at the same path, read-only.
-WEIGHTS="${WEIGHTS:-fp8}"
+# Default nvfp4 since 2026-12-24: with FP8 for its BF16 layers (FP8_*, auto below) and MTP it
+# is the fastest here (128.8 code / 83.0 Russian / 87.2 English tok/s against 65 / 47 / 51 on
+# fp8) at HumanEval 93.9% thinking off. WEIGHTS=fp8 for ABLATE (it needs 8-bit experts).
+WEIGHTS="${WEIGHTS:-nvfp4}"
 case "$WEIGHTS" in
   fp8) MODEL_DIR="${MODEL_DIR:-/models/Qwen/Qwen4-35B-A3B-FP8}" ;;
   nvfp4) MODEL_DIR="${MODEL_DIR:-/models/RadixArk/Qwen4-35B-A3B-NVFP4}" ;;
@@ -252,11 +255,15 @@ GEMV_FIX="${GEMV_FIX:-0}"
 #                  acceptance at worst, never correctness)
 #   FP8_SIDE_PREFILL=w8a8  prefill-sized inputs of the large FP8 layers on FP8 W8A8
 #                  (../patches/gb10_fp8_prefill.py); default marlin (every input on Marlin)
-# Off by default until measured here. The patches are import hooks (../patches/sitecustomize.py),
-# mounted read-only into the container.
-FP8_SIDE="${FP8_SIDE:-0}"
-FP8_HEAD="${FP8_HEAD:-0}"
-FP8_DFLASH="${FP8_DFLASH:-0}"
+# auto (the default): on with WEIGHTS=nvfp4 and no adapter, each where its strategy allows it
+# (FP8_SIDE always, FP8_HEAD with MTP, FP8_DFLASH with DFlash2); off otherwise (fp8 / bf16
+# weights and adapters with these hooks are not measured). Measured 2026-12-24 on NVFP4: MTP
+# +35-38% (128.8 / 83.0 / 87.2), DFlash2 +17-24% (134.2 / 49.0 / 68.3), HumanEval 93.9% with
+# MTP, thinking off. 0 or 1 to force. The patches are import hooks
+# (../patches/sitecustomize.py), mounted read-only into the container.
+FP8_SIDE="${FP8_SIDE:-auto}"
+FP8_HEAD="${FP8_HEAD:-auto}"
+FP8_DFLASH="${FP8_DFLASH:-auto}"
 FP8_SIDE_PREFILL="${FP8_SIDE_PREFILL:-marlin}"
 # CUDA_GRAPH_BS: --cuda-graph-max-bs-decode (sojufx: = MAX_RUNNING, 4); empty = SGLang's.
 CUDA_GRAPH_BS="${CUDA_GRAPH_BS:-}"

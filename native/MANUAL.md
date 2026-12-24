@@ -69,7 +69,7 @@
 | `sglang-inkling/` | Inkling-2-Mini 26B MoE (3.4B акт., 5.4B с петлёй), картинки, драфт DFlash2 (или встроенный DSpark), SGLang в Docker | ~19 ГиБ | 74,5 код / 39,2 русский | измерена, HumanEval 159/164 |
 | `vllm-inkling/` | та же Inkling-2-Mini, те же веса, vLLM в Docker (для сравнения движков) | те же ~18 ГиБ | 50 код / 20 русский | измерена, HumanEval 98.2% (161/164, с оговорками) |
 | `sglang-gigachat4/` | GigaChat 4 37B MoE (4B акт.), GDN + MLA/DSA, FP8, драфты MTP и DFlash2, русский токенизатор; некоммерческая лицензия; SGLang nightly в Docker | ~41 ГБ | 64,1 код / 46,7 русский (MTP + словарь черновика; русский в токенах Qwen ≈ 53) | измерена, HumanEval 97.0% с размышлениями, 87.8% без |
-| `sglang-qwen4/` | Qwen4 35B MoE (3B акт.), GDN + QSA, n-gram эмбеддинги, картинки и видео, FP8 / NVFP4 / BF16, драфты MTP и DFlash2; SGLang `qwen4` в Docker | ~44 ГиБ (NVFP4) | 128,8 код / 83,0 русский (NVFP4 + FP8, MTP + словарь); 134,2 код с DFlash2 + FP8 | измерена скорость, качество не мерили |
+| `sglang-qwen4/` | Qwen4 35B MoE (3B акт.), GDN + QSA, n-gram эмбеддинги, картинки и видео, FP8 / NVFP4 / BF16, драфты MTP и DFlash2; SGLang `qwen4` в Docker | ~44 ГиБ (NVFP4) | 128,8 код / 83,0 русский (NVFP4 + FP8, MTP + словарь); 134,2 код с DFlash2 + FP8 | измерена, HumanEval 93,9% без мышления |
 | `vllm-ling/` | Ling-3.2-air 124B MoE (5.5B акт.), картинки и видео, эксперты NVFP4 W4A16, vLLM в Docker | ~73 ГиБ | 42.3 с MTP (`SPEC_TOKENS=1`), 22.7 без; 296 суммарно на 24 с MTP | измерена, HumanEval 93.9% без размышлений, 98.2% с ними |
 | `vllm-ernie/` | ERNIE 5.5 Flash Preview 280B MoE (14B акт.), MXFP4 + FP8, DSpark, **на двух Spark**, vLLM 0.32 + vLLM-ERNIE в Docker | ~80 ГиБ на каждом | 84 код / 43 текст у автора рантайма | ещё не запускали |
 | `vllm-flash-ar/` | Qwen3.8-Flash-Next, int4 AutoRound (Intel) + int8 голова + FP8, vLLM в Docker | ~67 + ~49 ГиБ (таблица) | 65.8 (MTP 3), 259 суммарно на 8 | измерена в рецепте, долго в работе |
@@ -871,17 +871,18 @@ MoE на 35B параметров, из них ~3B активных: 40 слоё
 
 ```bash
 cd sglang-qwen4
-../scripts/mem-prep.sh idle && $HF download Qwen/Qwen4-35B-A3B-FP8 \
-  --revision 96ea0a8503cae69ab63ba4710bce595e50d2998e \
-  --local-dir /models/Qwen/Qwen4-35B-A3B-FP8
+../scripts/mem-prep.sh idle && $HF download RadixArk/Qwen4-35B-A3B-NVFP4 \
+  --revision b5e5f103d0413640b83981af5b9cb932fd0e6d53 \
+  --local-dir /models/RadixArk/Qwen4-35B-A3B-NVFP4
 ./pull.sh                        # образ (~16 ГБ), дайджест уже в image.lock
-./serve.sh                       # FP8, драфт MTP (NEXTN 3/1/4); Ctrl-C останавливает
+./serve.sh                       # NVFP4 + FP8 для BF16-слоёв и голов, MTP 3/1/4; Ctrl-C останавливает
 python3 ../bench/perf.py --only decode decode-ru decode-en
 DRAFT_VOCAB=ru ./serve.sh        # черновик MTP на русском списке Flash-Next
 ```
 
-- Веса (`WEIGHTS`): `fp8` (~56 ГиБ, по умолчанию), `nvfp4` от RadixArk
-  (~44 ГиБ, таблица PLE в памяти GPU), `bf16` (~106 ГиБ, таблица читается с
+- Веса (`WEIGHTS`): `nvfp4` от RadixArk (~44 ГиБ, таблица PLE в памяти GPU;
+  по умолчанию с 24 декабря, вместе с FP8-хуками `FP8_*=auto`), `fp8` (~56 ГиБ;
+  нужен для `ABLATE`), `bf16` (~106 ГиБ, таблица читается с
   NVMe). NVFP4 (ревизия `b5e5f103...`, команда скачивания — в README линии):
   в 4 битах только маршрутизируемые эксперты, таблица PLE в FP8, остальное
   (внимание, общий эксперт, MTP, зрение) в BF16; по карточке на GB300 качество
@@ -991,13 +992,13 @@ Spark. Профиль `models/qwen4-35b.sh` ставит его нативно, 
 ```bash
 scripts/test-qwen4-profile.sh       # профиль на заглушках
 ./serve.sh qwen4-35b install        # SGLang 1.0.1 в venv-sglang-1.0.1
-./serve.sh qwen4-35b                # NVFP4 + DFlash2 с флагами sojufx; "qwen4-35b" на :8888
-STRATEGY=mtp ./serve.sh qwen4-35b   # MTP со своим словарём черновика на 32K
+./serve.sh qwen4-35b                # NVFP4 + FP8-хуки, MTP 3/1/4, флаги sojufx; "qwen4-35b" на :8888
+STRATEGY=dflash2 ./serve.sh qwen4-35b   # драфт DFlash2 (для чистого кода)
 python3 bench/perf.py --only decode decode-ru decode-en
 ```
 
-- По умолчанию NVFP4 от RadixArk (с новой головой MTP) и драфт DFlash2;
-  `WEIGHTS=fp8`, `STRATEGY=mtp|off`, те же ручки флагов, что у Docker-линии;
+- По умолчанию NVFP4 от RadixArk (с новой головой MTP), MTP 3/1/4 и FP8 для
+  BF16-слоёв и голов (`FP8_*=auto`, как в Docker-линии); `WEIGHTS=fp8`, `STRATEGY=dflash2|off`, те же ручки флагов, что у Docker-линии;
   `LORA="имя=/путь"` (патч размерностей LoRA — import-хук `patches/gb10_qwen4.py`).
 - CUDA: 1.0.1 стоит на PyTorch 2.15 для CUDA 13.4, а тому нужен nvJitLink
   не ниже 13.2, поэтому этот профиль ставится без удержания CUDA 13.0 и с
