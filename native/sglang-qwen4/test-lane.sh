@@ -69,6 +69,10 @@ check "WEIGHTS=nvidia: refuses ABLATE (4-bit experts)" $?
 run WEIGHTS=radix; rc=$?
 [ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "WEIGHTS must be" "$T/out"
 check "refuses unknown weights" $?
+run; ! has --moe-runner-backend
+check "no --moe-runner-backend by default" $?
+run MOE_BACKEND=flashinfer_cutlass; [ "$(after --moe-runner-backend)" = flashinfer_cutlass ]
+check "MOE_BACKEND=flashinfer_cutlass" $?
 run GEMV_FIX=1; [ "$(patches)" = "GB10_PATCHES=sglang_qwen_image_alias.py sglang_sm12x_gemv_dispatch.py" ]
 check "GEMV_FIX=1: the SM12x GEMV dispatch patch named" $?
 

@@ -83,6 +83,10 @@ check "default: sojufx's flags, the cookbook's QSA / GDN settings, images, qwen4
 env_has TORCH_CUDA_ARCH_LIST=12.1a && env_has CUTE_DSL_ARCH=sm_121a && env_has GB10_QWEN_IMAGE_ALIAS=1 && ! env_has GB10_QWEN4_GEMV=1 &&
   ! env_has GB10_QWEN4_LORA=1 && grep -q "^PYTHONPATH=$ROOT/patches" "$T/env"
 check "default: the 12.1a arch environment, the <image> hook on (GEMV hook off), patches/ on PYTHONPATH" $?
+run; ! has --moe-runner-backend
+check "no --moe-runner-backend by default" $?
+run MOE_BACKEND=flashinfer_cutlass; [ "$(after --moe-runner-backend)" = flashinfer_cutlass ]
+check "MOE_BACKEND=flashinfer_cutlass" $?
 run GEMV_FIX=1; env_has GB10_QWEN4_GEMV=1
 check "GEMV_FIX=1: the SM12x GEMV hook on" $?
 

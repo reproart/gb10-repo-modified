@@ -559,6 +559,21 @@ the hyper-connection streams. sojufx tried a 16K chunk (8K prefill 7% slower, 32
 Triton GDN prefill (9-10% slower) and FlashInfer's CUTLASS MoE runner (no decode gain; prefill
 not reported); the CuTe-DSL MoE runner does not start on GB10.
 
+Then each lever on its own (`perf.py --only prefill`, 2026-12-24, MTP + FP8 KV throughout):
+
+| prefill, tok/s | 8K | 32K | 100K | decode, code / ru / en |
+|---|---:|---:|---:|---|
+| defaults (FP8 hooks on Marlin, Marlin MoE) | 3,520 | 4,036 | 3,666 | 125.2 / 84.1 / 87.5 |
+| `FP8_SIDE=0 FP8_HEAD=0` (cuBLAS BF16) | 3,653 | 4,037 | 3,715 | (93.2 / 61.3 / 63.2 before) |
+| `FP8_SIDE_PREFILL=w8a8` | 3,860 | 4,171 | 3,798 | the same (decode stays on Marlin) |
+| `MOE_BACKEND=flashinfer_cutlass` | **4,286** | **4,499** | **4,074** | 120.1 / 82.5 / 87.2 |
+
+- The FP8 hooks cost prefill nothing that matters (Marlin within 0-4% of cuBLAS BF16).
+- W8A8 for the dense layers: +3-10%.
+- **FlashInfer's CUTLASS MoE runner: +11-22% prefill**, the experts on the FP4 tensor cores
+  (W4A4, as RadixArk calibrated them; Marlin keeps activations BF16), for -4% code decode and
+  prose level. Its answers (HumanEval) and its sum with W8A8 are the next run.
+
 The native profile has the same knob as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
 `../models/qwen4-35b.sh`), off as well; and the same `FP8_*` knobs.
 

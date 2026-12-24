@@ -134,6 +134,9 @@ FP8_SIDE_PREFILL="${FP8_SIDE_PREFILL:-marlin}"
 SSM_DTYPE="${SSM_DTYPE:-bfloat16}"
 GDN_PREFILL="${GDN_PREFILL:-flashinfer}"
 GDN_DECODE="${GDN_DECODE:-flashinfer}"
+# MOE_BACKEND: --moe-runner-backend (../sglang-qwen4/config.sh: flashinfer_cutlass, +11-22%
+# prefill, code decode -4% there); empty = SGLang's.
+MOE_BACKEND="${MOE_BACKEND:-}"
 if [ "$WEIGHTS_FORMAT" = fp8 ] && [ "$STRATEGY" != dflash2 ]; then
   MEM_FRACTION="${MEM_FRACTION:-0.60}"
 else
@@ -267,6 +270,7 @@ model_args() {
     --mamba-ssm-dtype "$SSM_DTYPE"
   )
   [ "$WEIGHTS_FORMAT" = nvfp4 ] && args+=(--no-ple-offload-embedding)
+  [ -n "$MOE_BACKEND" ] && args+=(--moe-runner-backend "$MOE_BACKEND")
   case "$STRATEGY" in
     dflash2)
       args+=(--speculative-algorithm DFLASH --speculative-draft-model-path "$DRAFT_DIR"

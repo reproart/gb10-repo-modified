@@ -262,6 +262,7 @@ args=(
   --enable-metrics
   --host "$HOST" --port "$PORT"
 )
+[ -n "$MOE_BACKEND" ] && args+=(--moe-runner-backend "$MOE_BACKEND")
 case "$WEIGHTS_FORMAT" in
   nvfp4) args+=(--no-ple-offload-embedding) ;;
   bf16) args+=(--ple-offload-backend file) ;;

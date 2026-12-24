@@ -184,6 +184,12 @@ LORA_STRICT="${LORA_STRICT:-1}"
 SSM_DTYPE="${SSM_DTYPE:-bfloat16}"
 GDN_PREFILL="${GDN_PREFILL:-flashinfer}"
 GDN_DECODE="${GDN_DECODE:-flashinfer}"
+# MOE_BACKEND: --moe-runner-backend; empty = SGLang's choice (Marlin for NVFP4 on GB10: FP4
+# weights, BF16 math). flashinfer_cutlass runs the NVFP4 experts on the FP4 tensor cores (W4A4,
+# as the checkpoint was calibrated): measured 2026-12-24 prefill 4,286 / 4,499 / 4,074 tok/s at
+# 8K / 32K / 100K against 3,520 / 4,036 / 3,666 (+11-22%), decode 120.1 / 82.5 / 87.2 against
+# 125.2 / 84.1 / 87.5 (code -4%). FlashInfer's CuTe-DSL runner does not start on GB10 (sojufx).
+MOE_BACKEND="${MOE_BACKEND:-}"
 
 # --kv-cache-dtype for the 10 QSA layers. fp8_e4m3 (default since 2026-12-24): measured at
 # 262K, bench/needle.py recalled 8/8 facts at 253K tokens (5-95% depth), the pool holds ~1.27M
