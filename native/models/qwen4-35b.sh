@@ -95,7 +95,8 @@ DRAFT_VOCAB="${DRAFT_VOCAB-$ROOT/sglang-qwen4/draft-vocab-32768.json}"
 #   IMAGE_FIX        the text "<image>" stops counting as an image (patches/gb10_qwen4.py)
 #   GEMV_FIX         few-row BF16 GEMMs of SGLang's bf16_gemm_dispatch (the GDN layers'
 #                    fused input projection) on SGLang's SM12x GEMV instead of cuBLAS
-#                    (patches/gb10_qwen4.py; ~15 ms of a 45.7 ms DFlash2 round on cuBLAS)
+#                    (patches/gb10_qwen4.py). Measured in ../sglang-qwen4/: no change
+#                    (that projection is at the bandwidth on cuBLAS too); off by default
 # (--enable-cache-report is on for every profile, scripts/serve-sglang.sh.)
 REPLAYSSM="${REPLAYSSM:-1}"
 MAMBA_TRACK="${MAMBA_TRACK-1024}"
@@ -104,7 +105,7 @@ SLEEP_ON_IDLE="${SLEEP_ON_IDLE:-1}"
 STRICT_THINKING="${STRICT_THINKING:-1}"
 ARCH_ENV="${ARCH_ENV:-1}"
 IMAGE_FIX="${IMAGE_FIX:-1}"
-GEMV_FIX="${GEMV_FIX:-1}"
+GEMV_FIX="${GEMV_FIX:-0}"
 
 # The cookbook's DGX Spark cell: FlashInfer GDN, BF16 recurrent state, FP8 QSA
 # indexer; mem 0.65 for NVFP4 (and FP8 + DFlash2), 0.60 for FP8 otherwise.

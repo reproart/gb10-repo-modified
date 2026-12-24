@@ -51,8 +51,10 @@ has --enable-linear-replayssm-spec && [ "$(after --mamba-track-interval)" = 1024
   has --enable-strict-thinking && ! has --cuda-graph-max-bs-decode
 check "default: sojufx's flags (ReplaySSM, GDN checkpoints 1024 / level 3, cache report, sleep, strict thinking)" $?
 has TORCH_CUDA_ARCH_LIST=12.1a && has FLASHINFER_CUDA_ARCH_LIST=12.1a && has CUTE_DSL_ARCH=sm_121a &&
-  [ "$(patches)" = "GB10_PATCHES=sglang_qwen_image_alias.py sglang_sm12x_gemv_dispatch.py" ] && has "$HERE/patches:/gb10-patches:ro"
-check "default: the 12.1a arch environment, the <image> fix and the SM12x GEMV dispatch mounted and named" $?
+  [ "$(patches)" = "GB10_PATCHES=sglang_qwen_image_alias.py" ] && has "$HERE/patches:/gb10-patches:ro"
+check "default: the 12.1a arch environment, the <image> fix mounted and named (no GEMV dispatch)" $?
+run GEMV_FIX=1; [ "$(patches)" = "GB10_PATCHES=sglang_qwen_image_alias.py sglang_sm12x_gemv_dispatch.py" ]
+check "GEMV_FIX=1: the SM12x GEMV dispatch patch named" $?
 
 run WEIGHTS=nvfp4 MODEL_DIR="$N" STRATEGY=dflash2; rc=$?
 [ "$rc" = 0 ] && has --no-ple-offload-embedding && [ "$(after --speculative-algorithm)" = DFLASH ] &&
@@ -71,15 +73,15 @@ run STRATEGY=off; rc=$?
 check "STRATEGY=off: no draft, no ReplaySSM (it verifies drafts)" $?
 
 run MULTIMODAL=0; rc=$?
-[ "$rc" = 0 ] && ! has --enable-multimodal && [ "$(patches)" = "GB10_PATCHES=sglang_sm12x_gemv_dispatch.py" ]
-check "MULTIMODAL=0: no <image> fix (the GEMV dispatch stays)" $?
+[ "$rc" = 0 ] && ! has --enable-multimodal && [ -z "$(patches)" ]
+check "MULTIMODAL=0: no <image> fix" $?
 
 run CUDA_GRAPH_BS=4 MAX_RUNNING=4; rc=$?
 [ "$rc" = 0 ] && [ "$(after --cuda-graph-max-bs-decode)" = 4 ] && [ "$(after --max-running-requests)" = 4 ]
 check "CUDA_GRAPH_BS=4 MAX_RUNNING=4: both flags" $?
 
 run LORA="mine=$L"; rc=$?
-[ "$rc" = 0 ] && has --enable-lora && has "mine=$L" && [ "$(patches)" = "GB10_PATCHES=sglang_qwen4_lora.py sglang_qwen_image_alias.py sglang_sm12x_gemv_dispatch.py" ]
+[ "$rc" = 0 ] && has --enable-lora && has "mine=$L" && [ "$(patches)" = "GB10_PATCHES=sglang_qwen4_lora.py sglang_qwen_image_alias.py" ]
 check "an adapter: the LoRA patch next to the <image> fix" $?
 
 run PROFILE=1 PROFILE_DIR="$T/prof"; rc=$?
