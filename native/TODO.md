@@ -51,7 +51,8 @@ Decides it: `perf.py`, `needle.py`, HumanEval thinking on, against the SGLang de
 
 ## Qwen4: smaller items
 - HumanEval without the FP8 hooks (`FP8_SIDE=0 FP8_HEAD=0 ./serve.sh`): what FP8 costs.
-- `WEIGHTS=nvidia` against RadixArk's: HumanEval thinking on, `perf.py`.
+- `FP8_SIDE_PREFILL=w8a8` on Qwen4: `longctx.py --ctx 100000` against marlin, `needle.py`
+  (part of FP4-Local's prefill lead may be the FP8 tensor cores on prefill).
 - The native profile (`models/qwen4-35b.sh`) with the FP8 hooks / FP8 KV on the Spark.
 - A short-vocabulary DFlash2 draft head (lossless, ~+8% on code); FP8 hyper-connection mix
   (the module moved: `kernels/ops/gemm/hc_mix.py`).
