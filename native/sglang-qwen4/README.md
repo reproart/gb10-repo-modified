@@ -459,8 +459,39 @@ from fewer bytes:
   sojufx measured `fast` +10-16% with their eval unchanged;
 - **the hyper-connection mix in FP8** (`../patches/gb10_fp8_hc.py`, written for Flash-Next): ~-1.7 ms.
 
+**FP8 weight-only (`FP8_SIDE`, `FP8_HEAD`, `FP8_DFLASH`; 2026-12-24, off by default until
+measured).** `../patches/gb10_fp8_side.py`, written for Qwen3.8-Flash-Next on the same `qwen4_exp`
+class (+21% decode there), converts at load, without a new checkpoint:
+- **`FP8_SIDE=1`:** the GDN `in_proj_qkvz` / `in_proj_ba` / `out_proj`, attention qkv / o, the PLE
+  key / value projections and the shared expert, in the target and the MTP draft, to FP8 E4M3 with
+  a scale per output channel, on SGLang's FP8 Marlin GEMM. It drops GDN's fused BF16 in_proj
+  buffer (both halves go through FP8); the boot log lists what was converted and what stayed BF16
+  (`FP8 side (target): ...`). Expected: ~3.7 GB a round down to ~1.9, at most ~8 ms of 45.7.
+- **`FP8_HEAD=1`** (MTP only): the target's `lm_head` and the MTP draft's slice, after the EAGLE
+  worker has built the draft head from the target's. With DFlash2 it is refused: the DFlash worker
+  reads `lm_head.weight` as a BF16 matrix (`dflash_worker_v2.py`).
+- **`FP8_DFLASH=1`** (DFlash2): the draft's MLPs and o_proj (qkv stays BF16, the worker slices its
+  K/V rows). The draft only proposes: acceptance can move, answers cannot.
+- **`FP8_SIDE_PREFILL=w8a8`:** prefill-sized inputs of the large layers on FP8 W8A8
+  (`../patches/gb10_fp8_prefill.py`, +2-4% prefill on Flash-Next); default every input on Marlin.
+
+Checked against the day-0 source (`b69214f`): `apply_fp8_marlin_linear` / `prepare_fp8_layer_for_marlin`,
+`Qwen4ExpForConditionalGeneration.load_weights` (which fuses the GDN in_proj at its end, before the
+conversion runs), `Qwen4ExpForCausalLMMTP`, `EagleDraftWorker.init_lm_head`, `DFlashDraftModel.load_weights`.
+Not taken over: `../patches/gb10_fp8_hc.py` (the hyper-connection mix), whose kernel module moved
+(`layers/hc_mix_triton.py` -> `kernels/ops/gemm/hc_mix.py`). Lossy, so the answers are checked too:
+
+```bash
+WEIGHTS=nvfp4 STRATEGY=dflash2 FP8_SIDE=1 FP8_DFLASH=1 ./serve.sh   # boot log: "FP8 side (target)", "FP8 side (DFlash draft)"
+python3 ../bench/perf.py --only decode decode-ru decode-en
+WEIGHTS=nvfp4 FP8_SIDE=1 FP8_HEAD=1 ./serve.sh                       # MTP 3/1/4; boot log: "FP8 head (target)"
+python3 ../bench/perf.py --only decode decode-ru decode-en
+(cd ../.. && ./scripts/run-humaneval.sh)                              # thinking off, sandboxed; then the same on
+WEIGHTS=nvfp4 ./serve.sh                                              #   the BF16 dense layers for the comparison
+```
+
 The native profile has the same knob as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
-`../models/qwen4-35b.sh`), off as well.
+`../models/qwen4-35b.sh`), off as well; and the same `FP8_*` knobs.
 
 The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
 

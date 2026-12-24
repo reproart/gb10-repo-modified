@@ -92,6 +92,22 @@ check "PROFILE=1: an admin key (saved, mode 600) and the trace directory mounted
 run; ! has --admin-api-key
 check "no admin key without PROFILE" $?
 
+run; ! has "$HERE/../patches:/gb10-native-patches:ro" && ! has GB10_FP8_SIDE=1
+check "no FP8 by default: native patches not mounted" $?
+run WEIGHTS=nvfp4 FP8_SIDE=1 FP8_HEAD=1; rc=$?
+[ "$rc" = 0 ] && has "$HERE/../patches:/gb10-native-patches:ro" && has GB10_FP8_SIDE=1 && has GB10_FP8_SIDE_PREFILL=marlin &&
+  has GB10_FP8_TARGET_HEAD=1 && has GB10_FP8_DRAFT_HEAD=1 && ! has GB10_FP8_DFLASH=1 && grep -q "gb10-native-patches:\$PYTHONPATH" "$T/cmd"
+check "FP8_SIDE=1 FP8_HEAD=1 (MTP): the hooks' environment, ../patches mounted and first on PYTHONPATH" $?
+run STRATEGY=dflash2 FP8_SIDE=1 FP8_DFLASH=1 FP8_SIDE_PREFILL=w8a8; rc=$?
+[ "$rc" = 0 ] && has GB10_FP8_DFLASH=1 && has GB10_FP8_SIDE_PREFILL=w8a8 && has GB10_FP8_SIDE_PREFILL_ROWS=2048 && ! has GB10_FP8_TARGET_HEAD=1
+check "DFlash2 with FP8_SIDE, FP8_DFLASH and the W8A8 prefill" $?
+run STRATEGY=dflash2 FP8_HEAD=1; rc=$?
+[ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "FP8_HEAD=1 is for STRATEGY=mtp" "$T/out"
+check "refuses FP8_HEAD with DFlash2 (its worker reads the BF16 head)" $?
+run FP8_DFLASH=1; rc=$?
+[ "$rc" != 0 ] && [ ! -f "$T/cmd" ]
+check "refuses FP8_DFLASH without DFlash2" $?
+
 run STRATEGY=dflash2 DRAFT_DIR="$T/none"; rc=$?
 [ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "no DFlash2 draft" "$T/out"
 check "refuses DFlash2 without the draft" $?
