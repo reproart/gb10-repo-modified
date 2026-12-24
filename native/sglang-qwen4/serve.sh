@@ -43,6 +43,7 @@ fp8_env=()
 fp8_auto=0
 [ "$WEIGHTS_FORMAT" = nvfp4 ] && [ -z "$LORA" ] && fp8_auto=1
 [ "$FP8_SIDE" = auto ] && FP8_SIDE=$fp8_auto
+if [ "$MOE_BACKEND" = auto ]; then MOE_BACKEND=""; [ "$fp8_auto" = 1 ] && MOE_BACKEND=flashinfer_cutlass; fi
 [ "$FP8_HEAD" = auto ] && FP8_HEAD=$([ "$STRATEGY" = mtp ] && echo "$fp8_auto" || echo 0)
 [ "$FP8_DFLASH" = auto ] && FP8_DFLASH=$([ "$STRATEGY" = dflash2 ] && echo "$fp8_auto" || echo 0)
 for v in FP8_SIDE FP8_HEAD FP8_DFLASH; do
@@ -311,7 +312,7 @@ case "$STRATEGY" in
 esac
 echo "image   $ref"
 echo "model   $MODEL_DIR ($WEIGHTS; revision $(head -1 "$MODEL_DIR/.cache/huggingface/download/config.json.metadata" 2>/dev/null || echo unknown))"
-echo "serve   $spec, mem $MEM_FRACTION, ctx ${CONTEXT_LENGTH:-model default}, running ${MAX_RUNNING:-SGLang default}," \
+echo "serve   $spec, MoE ${MOE_BACKEND:-SGLang default}, mem $MEM_FRACTION, ctx ${CONTEXT_LENGTH:-model default}, running ${MAX_RUNNING:-SGLang default}," \
   "images/video $([ "$MULTIMODAL" = 1 ] && echo on || echo off)"
 echo "flags   replayssm $([ "$REPLAYSSM" = 1 ] && [ "$STRATEGY" != off ] && echo on || echo off)," \
   "GDN checkpoints every ${MAMBA_TRACK:-SGLang default} (level ${CACHE_LEVEL:-SGLang default})," \

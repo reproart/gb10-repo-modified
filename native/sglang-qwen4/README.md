@@ -572,7 +572,13 @@ Then each lever on its own (`perf.py --only prefill`, 2026-12-24, MTP + FP8 KV t
 - W8A8 for the dense layers: +3-10%.
 - **FlashInfer's CUTLASS MoE runner: +11-22% prefill**, the experts on the FP4 tensor cores
   (W4A4, as RadixArk calibrated them; Marlin keeps activations BF16), for -4% code decode and
-  prose level. Its answers (HumanEval) and its sum with W8A8 are the next run.
+  prose level.
+- **Both (`MOE_BACKEND=flashinfer_cutlass FP8_SIDE_PREFILL=w8a8`): 4,527 / 4,645 / 4,207 tok/s
+  (+29% / +15% / +15%)**, decode level (two runs: 124.5 / 79.9 / 89.6, 121.6 / 83.5 / 86.3),
+  HumanEval thinking on 96.3% (158/164; 97.5% without the 2 cut at 16,384: /145, /163) against
+  97.6% (160/164) on Marlin: two problems, one of them one more cut, inside one run's noise.
+  **The default since** for NVFP4 without an adapter (`MOE_BACKEND=auto`, `FP8_SIDE_PREFILL=w8a8`);
+  `MOE_BACKEND= FP8_SIDE_PREFILL=marlin` for the Marlin shape.
 
 The native profile has the same knob as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
 `../models/qwen4-35b.sh`), off as well; and the same `FP8_*` knobs.

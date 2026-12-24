@@ -189,7 +189,12 @@ GDN_DECODE="${GDN_DECODE:-flashinfer}"
 # as the checkpoint was calibrated): measured 2026-12-24 prefill 4,286 / 4,499 / 4,074 tok/s at
 # 8K / 32K / 100K against 3,520 / 4,036 / 3,666 (+11-22%), decode 120.1 / 82.5 / 87.2 against
 # 125.2 / 84.1 / 87.5 (code -4%). FlashInfer's CuTe-DSL runner does not start on GB10 (sojufx).
-MOE_BACKEND="${MOE_BACKEND:-}"
+# With FP8_SIDE_PREFILL=w8a8 (the default since): prefill 4,527 / 4,645 / 4,207 (+15-29%),
+# decode level (121.6-124.5 / 79.9-83.5 / 86.3-89.6), HumanEval thinking on 96.3% (158/164;
+# 97.5% without 2 cut at 16,384) against 97.6% on Marlin: inside one run's noise.
+# auto (the default): flashinfer_cutlass with NVFP4 weights and no adapter (MoE LoRA has no
+# CUTLASS base GEMM), SGLang's choice otherwise; empty = SGLang's.
+MOE_BACKEND="${MOE_BACKEND-auto}"
 
 # --kv-cache-dtype for the 10 QSA layers. fp8_e4m3 (default since 2026-12-24): measured at
 # 262K, bench/needle.py recalled 8/8 facts at 253K tokens (5-95% depth), the pool holds ~1.27M
@@ -283,7 +288,9 @@ GEMV_FIX="${GEMV_FIX:-0}"
 FP8_SIDE="${FP8_SIDE:-auto}"
 FP8_HEAD="${FP8_HEAD:-auto}"
 FP8_DFLASH="${FP8_DFLASH:-auto}"
-FP8_SIDE_PREFILL="${FP8_SIDE_PREFILL:-marlin}"
+# w8a8 by default since 2026-12-24 (+3-10% prefill alone; with MOE_BACKEND above); marlin
+# for every input on Marlin.
+FP8_SIDE_PREFILL="${FP8_SIDE_PREFILL:-w8a8}"
 # CUDA_GRAPH_BS: --cuda-graph-max-bs-decode (sojufx: = MAX_RUNNING, 4); empty = SGLang's.
 CUDA_GRAPH_BS="${CUDA_GRAPH_BS:-}"
 

@@ -127,16 +127,17 @@ GEMV_FIX="${GEMV_FIX:-0}"
 FP8_SIDE="${FP8_SIDE:-auto}"
 FP8_HEAD="${FP8_HEAD:-auto}"
 FP8_DFLASH="${FP8_DFLASH:-auto}"
-FP8_SIDE_PREFILL="${FP8_SIDE_PREFILL:-marlin}"
+FP8_SIDE_PREFILL="${FP8_SIDE_PREFILL:-w8a8}"
 
 # The cookbook's DGX Spark cell: FlashInfer GDN, BF16 recurrent state, FP8 QSA
 # indexer; mem 0.65 for NVFP4 (and FP8 + DFlash2), 0.60 for FP8 otherwise.
 SSM_DTYPE="${SSM_DTYPE:-bfloat16}"
 GDN_PREFILL="${GDN_PREFILL:-flashinfer}"
 GDN_DECODE="${GDN_DECODE:-flashinfer}"
-# MOE_BACKEND: --moe-runner-backend (../sglang-qwen4/config.sh: flashinfer_cutlass, +11-22%
-# prefill, code decode -4% there); empty = SGLang's.
-MOE_BACKEND="${MOE_BACKEND:-}"
+# MOE_BACKEND: --moe-runner-backend. auto (the default): flashinfer_cutlass with NVFP4 and no
+# adapter (../sglang-qwen4/config.sh: with W8A8 prefill +15-29% prefill, decode level, HumanEval
+# within noise; measured in the Docker lane), SGLang's choice otherwise; empty = SGLang's.
+MOE_BACKEND="${MOE_BACKEND-auto}"
 if [ "$WEIGHTS_FORMAT" = fp8 ] && [ "$STRATEGY" != dflash2 ]; then
   MEM_FRACTION="${MEM_FRACTION:-0.60}"
 else
@@ -172,6 +173,9 @@ LORA_PATHS=()     # filled by model_env
 fp8_auto=0
 if [ "$WEIGHTS_FORMAT" = nvfp4 ]; then case "$LORA" in ''|0) fp8_auto=1 ;; esac; fi
 if [ "$FP8_SIDE" = auto ]; then FP8_SIDE=$fp8_auto; fi
+if [ "$MOE_BACKEND" = auto ]; then
+  MOE_BACKEND=""; if [ "$fp8_auto" = 1 ]; then MOE_BACKEND=flashinfer_cutlass; fi
+fi
 if [ "$FP8_HEAD" = auto ]; then
   if [ "$STRATEGY" = mtp ]; then FP8_HEAD=$fp8_auto; else FP8_HEAD=0; fi
 fi
@@ -319,6 +323,7 @@ model_summary() {
     "$([ -n "${GB10_QWEN_IMAGE_ALIAS:-}" ] && echo on || echo off)" "$GEMV_FIX"
   [ "$FP8_SIDE$FP8_HEAD$FP8_DFLASH" != 000 ] && printf '; FP8 side %s (prefill %s), heads %s, DFlash2 draft %s' \
     "$FP8_SIDE" "$FP8_SIDE_PREFILL" "$FP8_HEAD" "$FP8_DFLASH"
+  printf '; MoE %s' "${MOE_BACKEND:-SGLang default}"
   [ "${#LORA_PATHS[@]}" -gt 0 ] && printf '; LoRA %s (model id %s:<adapter>)' \
     "$(printf '%s ' "${LORA_PATHS[@]%%=*}" | sed 's/ $//')" "$SERVED_MODEL_NAME"
   return 0

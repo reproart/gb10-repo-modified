@@ -50,10 +50,8 @@ points at the NVFP4 recipe above):
 Decides it: `perf.py`, `needle.py`, HumanEval thinking on, against the SGLang default.
 
 ## Qwen4: smaller items
-- HumanEval without the FP8 hooks (`FP8_SIDE=0 FP8_HEAD=0 ./serve.sh`): what FP8 costs.
-- `MOE_BACKEND=flashinfer_cutlass FP8_SIDE_PREFILL=w8a8`: prefill, decode, HumanEval thinking
-  on (CUTLASS alone: +11-22% prefill, code decode -4%; W8A8 alone +3-10%). If answers hold,
-  a default.
+- HumanEval without the FP8 hooks (`FP8_SIDE=0 FP8_HEAD=0 ./serve.sh`): what FP8 costs (low
+  priority: with them 96.3-97.6% thinking on).
 - The native profile (`models/qwen4-35b.sh`) with the FP8 hooks / FP8 KV on the Spark.
 - A short-vocabulary DFlash2 draft head (lossless, ~+8% on code); FP8 hyper-connection mix
   (the module moved: `kernels/ops/gemm/hc_mix.py`).

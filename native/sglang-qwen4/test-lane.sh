@@ -69,10 +69,16 @@ check "WEIGHTS=nvidia: refuses ABLATE (4-bit experts)" $?
 run WEIGHTS=radix; rc=$?
 [ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "WEIGHTS must be" "$T/out"
 check "refuses unknown weights" $?
-run; ! has --moe-runner-backend
-check "no --moe-runner-backend by default" $?
-run MOE_BACKEND=flashinfer_cutlass; [ "$(after --moe-runner-backend)" = flashinfer_cutlass ]
-check "MOE_BACKEND=flashinfer_cutlass" $?
+run; [ "$(after --moe-runner-backend)" = flashinfer_cutlass ]
+check "default (NVFP4): --moe-runner-backend flashinfer_cutlass" $?
+run WEIGHTS=fp8 MODEL_DIR="$M"; ! has --moe-runner-backend
+check "WEIGHTS=fp8: SGLang's MoE backend" $?
+run MOE_BACKEND=; ! has --moe-runner-backend
+check "MOE_BACKEND= : SGLang's MoE backend" $?
+run MOE_BACKEND=triton; [ "$(after --moe-runner-backend)" = triton ]
+check "MOE_BACKEND=triton" $?
+run LORA="mine=$L"; ! has --moe-runner-backend
+check "an adapter: SGLang's MoE backend" $?
 run GEMV_FIX=1; [ "$(patches)" = "GB10_PATCHES=sglang_qwen_image_alias.py sglang_sm12x_gemv_dispatch.py" ]
 check "GEMV_FIX=1: the SM12x GEMV dispatch patch named" $?
 
@@ -126,7 +132,7 @@ check "an adapter: no FP8 hooks by default" $?
 run FP8_SIDE=0 FP8_HEAD=0; ! has "$HERE/../patches:/gb10-native-patches:ro"
 check "FP8_SIDE=0 FP8_HEAD=0: off" $?
 run WEIGHTS=fp8 FP8_SIDE=1 FP8_HEAD=1; rc=$?
-[ "$rc" = 0 ] && has "$HERE/../patches:/gb10-native-patches:ro" && has GB10_FP8_SIDE=1 && has GB10_FP8_SIDE_PREFILL=marlin &&
+[ "$rc" = 0 ] && has "$HERE/../patches:/gb10-native-patches:ro" && has GB10_FP8_SIDE=1 && has GB10_FP8_SIDE_PREFILL=w8a8 &&
   has GB10_FP8_TARGET_HEAD=1 && has GB10_FP8_DRAFT_HEAD=1 && ! has GB10_FP8_DFLASH=1 && grep -q "gb10-native-patches:\$PYTHONPATH" "$T/cmd"
 check "FP8_SIDE=1 FP8_HEAD=1 (MTP): the hooks' environment, ../patches mounted and first on PYTHONPATH" $?
 run STRATEGY=dflash2 FP8_SIDE=1 FP8_DFLASH=1 FP8_SIDE_PREFILL=w8a8; rc=$?
