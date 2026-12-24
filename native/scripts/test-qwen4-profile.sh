@@ -13,21 +13,36 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 fails=0
-check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
+check() {
+  if [ "$2" = 0 ]; then echo "ok   $1"; return; fi
+  echo "FAIL $1"; fails=$((fails + 1))
+  [ -s "$T/out" ] && sed 's/^/       | /' "$T/out" | tail -n 8   # what serve-sglang.sh said
+}
 
 N="$T/nvfp4"; F="$T/fp8"; D="$T/draft"; L="$T/lora"; W="$T/work"
-mkdir -p "$N" "$F" "$D" "$L" "$W/venv-sglang-1.0.1/bin" "$W/cache" "$T/bin"
+mkdir -p "$N" "$F" "$D" "$L" "$W/venv-sglang-1.0.1/bin" "$W/cache" "$T/bin" "$T/include"
 for d in "$N" "$F" "$D"; do echo '{}' > "$d/config.json"; done
 printf '{"peft_type": "LORA", "r": 8, "target_modules": ["q_proj", "o_proj"]}' > "$L/adapter_config.json"
-cat > "$W/venv-sglang-1.0.1/bin/python" <<'EOF'
+# The stand-in python records the server command. It answers serve-sglang.sh's build-dependency
+# check (Python.h, which DGX OS lacks without python3.12-dev) with a stand-in include directory,
+# so the test does not depend on the host's headers; anything else goes to python3.
+: > "$T/include/Python.h"
+cat > "$W/venv-sglang-1.0.1/bin/python" <<'STUB_PY'
 #!/usr/bin/env bash
 if [ "${1:-}" = -m ] && [ "${2:-}" = sglang.launch_server ]; then
   shift 2; printf '%s\n' "$@" > "$STUB/cmd"; env > "$STUB/env"; exit 0
 fi
+if [ "${1:-}" = -c ]; then
+  case "${2:-}" in
+    *'get_paths()["include"]'*) echo "$STUB/include"; exit 0 ;;
+    *version_info*) echo 3.12; exit 0 ;;
+  esac
+fi
 exec python3 "$@"
-EOF
+STUB_PY
 chmod +x "$W/venv-sglang-1.0.1/bin/python"
 printf '#!/bin/sh\nexit 0\n' > "$T/bin/docker"; chmod +x "$T/bin/docker"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/cc"; chmod +x "$T/bin/cc"   # a C compiler, for the same check
 # MTP's draft vocabulary, as model_env names its .pt (converted already: no torch here)
 V="$ROOT/sglang-qwen4/draft-vocab-32768.json"
 VPT="$W/cache/qwen4-draft-vocab-$(md5sum < "$V" | cut -c1-12).pt"
