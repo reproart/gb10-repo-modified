@@ -57,16 +57,16 @@ SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-qwen4-35b}"
 #   dflash2  RadixArk's DFlash2 draft, block 8, BF16 draft KV, block verification
 #            (sojufx's setup: 182 tok/s code / 79 English prose at one stream on
 #            NVFP4, sparkDash, the day-0 image). The default.
-#   mtp      the checkpoint's MTP head, NEXTN MTP_STEPS / top-1 / MTP_DRAFT_TOKENS
-#            (2/1/3 as measured best in ../sglang-qwen4/ on the old head; the
-#            cookbook's 3/1/4 with MTP_STEPS=3 MTP_DRAFT_TOKENS=4), with the
-#            draft vocabulary below
+#   mtp      the checkpoint's MTP head, NEXTN MTP_STEPS / top-1 / MTP_DRAFT_TOKENS,
+#            3/1/4 (the cookbook's; with the updated head it beat 2/1/3 on code by
+#            12% in ../sglang-qwen4/, prose level), with the draft vocabulary below
 #   off      plain decode
-# ../sglang-qwen4/ measured (FP8, old MTP head): DFlash2 the faster on code
-# (91 against 65 tok/s), MTP on Russian prose (47-51 against 32).
+# ../sglang-qwen4/ measured on NVFP4 (2026-12-24, one stream): DFlash2 115-121 tok/s
+# code, 42 Russian, 55-57 English; MTP 3/1/4 93 / 61 / 63. DFlash2 for code, MTP
+# for prose.
 STRATEGY="${STRATEGY:-dflash2}"
-MTP_STEPS="${MTP_STEPS:-2}"
-MTP_DRAFT_TOKENS="${MTP_DRAFT_TOKENS:-3}"
+MTP_STEPS="${MTP_STEPS:-3}"
+MTP_DRAFT_TOKENS="${MTP_DRAFT_TOKENS:-4}"
 DFLASH_DIR="${DFLASH_DIR:-/models/RadixArk/Qwen4-35B-A3B-Dflash2}"
 DFLASH_BLOCK="${DFLASH_BLOCK:-8}"
 case "$STRATEGY" in
