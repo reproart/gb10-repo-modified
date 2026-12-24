@@ -412,6 +412,31 @@ answer does not reach): DFlash2 **111.4** code / 41.7 Russian / 56.3 English, th
 directory's defaults (114.9 / 42.1 / 55.0). The server shape is not the gap: what is left is the
 benchmark (sparkDash, 400 tokens, their prompts) and whatever the profile shows.
 
+**The decode profile** (2026-12-24, NVFP4 + DFlash2, `PROFILE=1` + `../bench/profile_decode.py`):
+39 verify rounds in 1,784 ms, so **45.7 ms a round**; the GPU busy 94% (not CPU-bound).
+
+| group | ms a round | share |
+|---|---|---|
+| dense GEMMs, BF16 | 25.1 | 58% |
+| MoE experts (Marlin) | 10.9 | 25% |
+| hyper-connection mix | 4.6 | 11% |
+| the rest (GDN, QSA, norms, sampling, copies) | ~3 | 6% |
+
+- **One kernel is a third of the round:** cuBLAS's `cutlass_80_wmma ... bf16 16x16_128x1`, 32 calls
+  a round at 475 us = 15.2 ms. By its count (30 GDN layers) and time it is the GDN input
+  projection `in_proj_qkvz` [2048 -> 12288], 50 MB in BF16 per layer, read at ~106 GB/s, under half
+  of what GB10's memory gives (~240). The kernels run inside CUDA graphs, so the trace has no
+  shapes; `EXTRA_ARGS=--disable-cuda-graph PROFILE=1` would confirm it.
+- **The other BF16 GEMMs** (`_gemv_kernel`, 112 a round, 7.2 ms; smaller cuBLAS tiles, ~2 ms):
+  attention and GDN output projections, the drafter.
+- **MoE** is ~11 ms a round on Marlin, near the bandwidth (sojufx: ~224 GB/s), little to win.
+- **So the BF16 dense layers are the lever:** a better kernel for the same BF16 weights (lossless),
+  or FP8 / MXFP8 weights (half the bytes; sojufx's `fast` profile, +10-16% there). The same class
+  (`qwen4_exp`) runs Qwen3.8-Flash-Next, where `../patches/gb10_fp8_side.py` (FP8 side layers) gave
+  +21% and `gb10_fp8_hc.py` +4%.
+- **sojufx's 182 tok/s** comes from the same image and kernels, so the same ~45 ms round: the gap
+  is in the benchmark (more drafted tokens accepted on their prompts), not the server.
+
 The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
 
 ## Unknowns
