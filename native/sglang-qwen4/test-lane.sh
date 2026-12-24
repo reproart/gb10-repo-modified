@@ -59,6 +59,16 @@ check "default: sojufx's flags (ReplaySSM, GDN checkpoints 1024 / level 3, cache
 has TORCH_CUDA_ARCH_LIST=12.1a && has FLASHINFER_CUDA_ARCH_LIST=12.1a && has CUTE_DSL_ARCH=sm_121a &&
   [ "$(patches)" = "GB10_PATCHES=sglang_qwen_image_alias.py" ] && has "$HERE/patches:/gb10-patches:ro"
 check "default: the 12.1a arch environment, the <image> fix mounted and named (no GEMV dispatch)" $?
+run WEIGHTS=nvidia MODEL_DIR="$N"; rc=$?
+[ "$rc" = 0 ] && [ "$(after --model-path)" = "$N" ] && has --no-ple-offload-embedding &&
+  [ "$(after --mem-fraction-static)" = 0.65 ] && has GB10_FP8_SIDE=1 && has GB10_FP8_TARGET_HEAD=1
+check "WEIGHTS=nvidia: as nvfp4 (PLE in GPU memory, mem 0.65, the FP8 hooks)" $?
+run WEIGHTS=nvidia MODEL_DIR="$N" ABLATE="$T/fp8/config.json"; rc=$?
+[ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "ABLATE: not with WEIGHTS=nvidia" "$T/out"
+check "WEIGHTS=nvidia: refuses ABLATE (4-bit experts)" $?
+run WEIGHTS=radix; rc=$?
+[ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "WEIGHTS must be" "$T/out"
+check "refuses unknown weights" $?
 run GEMV_FIX=1; [ "$(patches)" = "GB10_PATCHES=sglang_qwen_image_alias.py sglang_sm12x_gemv_dispatch.py" ]
 check "GEMV_FIX=1: the SM12x GEMV dispatch patch named" $?
 

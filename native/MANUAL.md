@@ -882,7 +882,10 @@ DRAFT_VOCAB=ru ./serve.sh        # черновик MTP на русском сп
 
 - Веса (`WEIGHTS`): `nvfp4` от RadixArk (~44 ГиБ, таблица PLE в памяти GPU;
   по умолчанию с 24 декабря, вместе с FP8-хуками `FP8_*=auto`), `fp8` (~56 ГиБ;
-  нужен для `ABLATE`), `bf16` (~106 ГиБ, таблица читается с
+  нужен для `ABLATE`), `nvidia` — NVFP4 от NVIDIA той же раскладки, что у RadixArk
+  (своя калибровка; в карточке вровень с BF16 или выше), всё для nvfp4 к нему
+  подходит:
+  `$HF download nvidia/Qwen4-35B-A3B-NVFP4 --revision 00b1f612ea8c24739c2fc38d010d92ce54349e22 --local-dir /models/nvidia/Qwen4-35B-A3B-NVFP4`, `bf16` (~106 ГиБ, таблица читается с
   NVMe). NVFP4 (ревизия `b5e5f103...`, команда скачивания — в README линии):
   в 4 битах только маршрутизируемые эксперты, таблица PLE в FP8, остальное
   (внимание, общий эксперт, MTP, зрение) в BF16; по карточке на GB300 качество
@@ -1008,7 +1011,7 @@ python3 bench/perf.py --only decode decode-ru decode-en
 ```
 
 - По умолчанию NVFP4 от RadixArk (с новой головой MTP), MTP 3/1/4 и FP8 для
-  BF16-слоёв и голов (`FP8_*=auto`, как в Docker-линии); `WEIGHTS=fp8`, `STRATEGY=dflash2|off`, те же ручки флагов, что у Docker-линии;
+  BF16-слоёв и голов (`FP8_*=auto`, как в Docker-линии); `WEIGHTS=nvidia|fp8`, `STRATEGY=dflash2|off`, те же ручки флагов, что у Docker-линии;
   `LORA="имя=/путь"` (патч размерностей LoRA — import-хук `patches/gb10_qwen4.py`).
 - CUDA: 1.0.1 стоит на PyTorch 2.15 для CUDA 13.4, а тому нужен nvJitLink
   не ниже 13.2, поэтому этот профиль ставится без удержания CUDA 13.0 и с

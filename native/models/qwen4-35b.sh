@@ -40,6 +40,10 @@ SGLANG_CONSTRAINTS="${SGLANG_CONSTRAINTS-}"
 #          rest BF16. The default.
 #            hf download RadixArk/Qwen4-35B-A3B-NVFP4 --revision b5e5f103d0413640b83981af5b9cb932fd0e6d53 \
 #              --local-dir /models/RadixArk/Qwen4-35B-A3B-NVFP4
+#   nvidia nvidia/Qwen4-35B-A3B-NVFP4, the same layout as RadixArk's (its own calibration;
+#          ../sglang-qwen4/config.sh has its card's scores); everything for nvfp4 applies.
+#            hf download nvidia/Qwen4-35B-A3B-NVFP4 --revision 00b1f612ea8c24739c2fc38d010d92ce54349e22 \
+#              --local-dir /models/nvidia/Qwen4-35B-A3B-NVFP4
 #   fp8    Qwen/Qwen4-35B-A3B-FP8, ~56 GiB (PLE ~19 GiB in unified memory).
 #            hf download Qwen/Qwen4-35B-A3B-FP8 --revision 96ea0a8503cae69ab63ba4710bce595e50d2998e \
 #              --local-dir /models/Qwen/Qwen4-35B-A3B-FP8
@@ -50,9 +54,12 @@ SGLANG_CONSTRAINTS="${SGLANG_CONSTRAINTS-}"
 WEIGHTS="${WEIGHTS:-nvfp4}"
 case "$WEIGHTS" in
   nvfp4) MODEL_DIR="${MODEL_DIR:-/models/RadixArk/Qwen4-35B-A3B-NVFP4}" ;;
+  nvidia) MODEL_DIR="${MODEL_DIR:-/models/nvidia/Qwen4-35B-A3B-NVFP4}" ;;
   fp8) MODEL_DIR="${MODEL_DIR:-/models/Qwen/Qwen4-35B-A3B-FP8}" ;;
-  *) echo "WEIGHTS must be nvfp4 or fp8, not '$WEIGHTS'" >&2; exit 2 ;;
+  *) echo "WEIGHTS must be nvfp4, nvidia or fp8, not '$WEIGHTS'" >&2; exit 2 ;;
 esac
+# The checkpoint's format: nvidia is an nvfp4 for everything below.
+WEIGHTS_FORMAT="$WEIGHTS"; [ "$WEIGHTS" = nvidia ] && WEIGHTS_FORMAT=nvfp4
 SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-qwen4-35b}"
 
 # Speculative decoding:
@@ -127,7 +134,7 @@ FP8_SIDE_PREFILL="${FP8_SIDE_PREFILL:-marlin}"
 SSM_DTYPE="${SSM_DTYPE:-bfloat16}"
 GDN_PREFILL="${GDN_PREFILL:-flashinfer}"
 GDN_DECODE="${GDN_DECODE:-flashinfer}"
-if [ "$WEIGHTS" = fp8 ] && [ "$STRATEGY" != dflash2 ]; then
+if [ "$WEIGHTS_FORMAT" = fp8 ] && [ "$STRATEGY" != dflash2 ]; then
   MEM_FRACTION="${MEM_FRACTION:-0.60}"
 else
   MEM_FRACTION="${MEM_FRACTION:-0.65}"
@@ -160,7 +167,7 @@ LORA_PATHS=()     # filled by model_env
 
 # FP8_* auto (above): fp8 / bf16 weights and adapters with these hooks are not measured.
 fp8_auto=0
-if [ "$WEIGHTS" = nvfp4 ]; then case "$LORA" in ''|0) fp8_auto=1 ;; esac; fi
+if [ "$WEIGHTS_FORMAT" = nvfp4 ]; then case "$LORA" in ''|0) fp8_auto=1 ;; esac; fi
 if [ "$FP8_SIDE" = auto ]; then FP8_SIDE=$fp8_auto; fi
 if [ "$FP8_HEAD" = auto ]; then
   if [ "$STRATEGY" = mtp ]; then FP8_HEAD=$fp8_auto; else FP8_HEAD=0; fi
@@ -259,7 +266,7 @@ model_args() {
     --linear-attn-decode-backend "$GDN_DECODE"
     --mamba-ssm-dtype "$SSM_DTYPE"
   )
-  [ "$WEIGHTS" = nvfp4 ] && args+=(--no-ple-offload-embedding)
+  [ "$WEIGHTS_FORMAT" = nvfp4 ] && args+=(--no-ple-offload-embedding)
   case "$STRATEGY" in
     dflash2)
       args+=(--speculative-algorithm DFLASH --speculative-draft-model-path "$DRAFT_DIR"

@@ -93,6 +93,10 @@ check "DRAFT_VOCAB=0: no token map" $?
 run WEIGHTS=fp8 MODEL_DIR="$F" STRATEGY=mtp; rc=$?
 [ "$rc" = 0 ] && [ "$(after --model-path)" = "$F" ] && ! has --no-ple-offload-embedding && [ "$(after --mem-fraction-static)" = 0.60 ]
 check "WEIGHTS=fp8 with MTP: PLE in unified memory, mem 0.60" $?
+run WEIGHTS=nvidia MODEL_DIR="$N"; rc=$?
+[ "$rc" = 0 ] && has --no-ple-offload-embedding && [ "$(after --mem-fraction-static)" = 0.65 ] &&
+  env_has GB10_FP8_SIDE=1 && env_has GB10_FP8_TARGET_HEAD=1
+check "WEIGHTS=nvidia: as nvfp4 (PLE in GPU memory, mem 0.65, the FP8 hooks)" $?
 
 run STRATEGY=off REPLAYSSM=0 MAMBA_TRACK= CACHE_LEVEL= SLEEP_ON_IDLE=0 STRICT_THINKING=0 ARCH_ENV=0 IMAGE_FIX=0 GEMV_FIX=0; rc=$?
 [ "$rc" = 0 ] && ! has --speculative-algorithm && ! has --enable-linear-replayssm-spec && ! has --mamba-track-interval &&

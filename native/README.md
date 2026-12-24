@@ -1330,6 +1330,7 @@ scripts/       00-check-host · 01-install · serve-sglang · install-service ·
                mem-watch: a line a minute on what holds the memory (for earlyoom kills)
                build-manifest · lib/config.sh (shared defaults)
 requirements/  one lock per SGLang version (sglang-<ver>-<arch>-py<py>.txt) · constraints-cuda130.txt
+TODO.md        open work: what is known, what decides it
 bench/         common.py · perf.py · longctx.py · profile_decode.py (GPU time per kernel group; --prefill N) · lora_check.py (LoRA adapters: routing, answers, speed) · draft_vocab.py (a draft-vocabulary list from the served model's answers) · needle.py (facts hidden at depths of a long prompt: KV precision at length) · think_budget.py (per-request thinking budgets kept or not)
                consistency.py (tool-call examples, greedy determinism, prefix-cache hits) · answers.py
 results/       RESULTS.md: all measurements (Docker build)

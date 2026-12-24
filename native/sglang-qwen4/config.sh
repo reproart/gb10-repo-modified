@@ -37,6 +37,13 @@ MEM_PREP="${MEM_PREP:-1}"
 #            hf download RadixArk/Qwen4-35B-A3B-NVFP4 \
 #              --revision b5e5f103d0413640b83981af5b9cb932fd0e6d53 \
 #              --local-dir /models/RadixArk/Qwen4-35B-A3B-NVFP4
+#   nvidia NVIDIA's NVFP4 of the same layout (nvidia/Qwen4-35B-A3B-NVFP4, 46.9 GB, ModelOpt;
+#          the same 124,267 tensors and quantized layers as RadixArk's, its own calibration;
+#          its card: GPQA 86.7 / IFBench 52.6 / SciCode 46.3 / Terminal-Bench 85.7 against
+#          BF16's 86.5 / 51.9 / 45.6 / 83.7, temperature 1). Everything for nvfp4 applies.
+#            hf download nvidia/Qwen4-35B-A3B-NVFP4 \
+#              --revision 00b1f612ea8c24739c2fc38d010d92ce54349e22 \
+#              --local-dir /models/nvidia/Qwen4-35B-A3B-NVFP4
 #   bf16   Qwen/Qwen4-35B-A3B (~106 GiB, PLE ~38 GiB mapped from NVMe,
 #          --ple-offload-backend file), 0.70
 # Download the one you serve, e.g. FP8 at 96ea0a85 (2026-12-08: Qwen's updated
@@ -53,9 +60,12 @@ WEIGHTS="${WEIGHTS:-nvfp4}"
 case "$WEIGHTS" in
   fp8) MODEL_DIR="${MODEL_DIR:-/models/Qwen/Qwen4-35B-A3B-FP8}" ;;
   nvfp4) MODEL_DIR="${MODEL_DIR:-/models/RadixArk/Qwen4-35B-A3B-NVFP4}" ;;
+  nvidia) MODEL_DIR="${MODEL_DIR:-/models/nvidia/Qwen4-35B-A3B-NVFP4}" ;;
   bf16) MODEL_DIR="${MODEL_DIR:-/models/Qwen/Qwen4-35B-A3B}" ;;
-  *) echo "WEIGHTS must be fp8, nvfp4 or bf16, not '$WEIGHTS'" >&2; exit 2 ;;
+  *) echo "WEIGHTS must be fp8, nvfp4, nvidia or bf16, not '$WEIGHTS'" >&2; exit 2 ;;
 esac
+# The checkpoint's format: nvidia is an nvfp4 for everything below.
+WEIGHTS_FORMAT="$WEIGHTS"; [ "$WEIGHTS" = nvidia ] && WEIGHTS_FORMAT=nvfp4
 MODEL_RO="${MODEL_RO:-1}"
 
 CACHE_DIR="${CACHE_DIR:-$HOME/.cache/gb10-sglang-qwen4}"
