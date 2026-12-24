@@ -14,6 +14,7 @@
 #                                    load / unload adapters while it runs
 #   DRAFT=off ./serve.sh             no drafter
 #   HUMMING=all KV_DTYPE=fp8 ./serve.sh
+#   DRAFT_SAMPLE=probabilistic:0.65 ./serve.sh   sampled drafts at 0.65 x the request's temperature
 #
 # Then, as for the other servers here (same port; reasoning_effort per request):
 #   python3 ../bench/perf.py --only decode decode-ru decode-en
@@ -43,6 +44,12 @@ case "$HUMMING" in
   all)   kernel_config='{"linear_backend_per_quant":{"nvfp4_w4a16":"humming","nvfp4_w4a4":"humming"}}' ;;
   off)   kernel_config='' ;;
   *) echo "HUMMING must be w4a16, all or off, not '$HUMMING'" >&2; exit 2 ;;
+esac
+case "$DRAFT_SAMPLE" in
+  ''|greedy|probabilistic) ;;
+  probabilistic:*) [[ "${DRAFT_SAMPLE#probabilistic:}" =~ ^[0-9]*\.?[0-9]+$ ]] || {
+                     echo "DRAFT_SAMPLE=probabilistic:S takes a number S, not '${DRAFT_SAMPLE#probabilistic:}'" >&2; exit 2; } ;;
+  *) echo "DRAFT_SAMPLE must be empty, greedy, probabilistic or probabilistic:S, not '$DRAFT_SAMPLE'" >&2; exit 2 ;;
 esac
 case "$KV_DTYPE" in
   auto|fp8) ;;
@@ -155,13 +162,20 @@ args=(serve "$MODEL_DIR"
 [ -n "$kernel_config" ] && args+=(--kernel-config "$kernel_config")
 [ "$KV_DTYPE" = fp8 ] && args+=(--kv-cache-dtype fp8 --kv-cache-dtype-skip-layers sliding_window)
 [ "$LANGUAGE_ONLY" = 1 ] && args+=(--language-model-only)
+[ "$NO_VIDEO" = 1 ] && [ "$LANGUAGE_ONLY" != 1 ] && args+=(--limit-mm-per-prompt '{"video":0}')
+[ -n "$ATTN_BACKEND" ] && args+=(--attention-backend "$ATTN_BACKEND")
 if [ "$DRAFT" = dflash ]; then
   spec=$(python3 -c '
 import json, sys
 c = {"method": "dflash", "model": sys.argv[1], "num_speculative_tokens": int(sys.argv[2])}
 if sys.argv[3]:
     c["num_speculative_tokens_per_batch_size"] = json.loads(sys.argv[3])
-print(json.dumps(c, separators=(",", ":")))' "$DRAFT_DIR" "$SPEC_K" "$SPEC_SCHEDULE") || {
+method, _, scale = sys.argv[4].partition(":")
+if method:
+    c["draft_sample_method"] = method
+if scale:
+    c["draft_temperature_scale"] = float(scale)
+print(json.dumps(c, separators=(",", ":")))' "$DRAFT_DIR" "$SPEC_K" "$SPEC_SCHEDULE" "$DRAFT_SAMPLE") || {
     echo "SPEC_SCHEDULE is not JSON: $SPEC_SCHEDULE" >&2; exit 2; }
   args+=(--speculative-config "$spec")
 fi

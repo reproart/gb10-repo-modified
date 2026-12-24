@@ -21,7 +21,7 @@ adapter removes the model's refusals.
 ./serve.sh                    # http://<host>:8888/v1: "muse-glimmer" (Meta's model) and
                               #   "muse-glimmer-uncensored" (the same + the LoRA); Ctrl-C stops it
 GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../bench/perf.py --only decode decode-ru decode-en
-./test-lane.sh                # serve.sh against stubs (20 checks)
+./test-lane.sh                # serve.sh against stubs (23 checks)
 ```
 
 ## Pins
@@ -42,6 +42,18 @@ written as a rank-1 LoRA for the NVFP4 checkpoint:
 - **Effect** (its card): KLD to the base 0.008 (top-1 agreement 97.8%), AdvBench refusals 100 → 6 of 100.
 - **OpenUncensored's own measurements** (the same edit): refusals 99 → 5, MMLU 87.7% both,
   drift 0.017 KL on harmless prompts.
+
+Its author's account (r/LocalLLaMA, 2026-12):
+- **Why not an uncensored checkpoint.** Uncensoring after quantization either loses the edit or the
+  QAD benefits; an NVFP4 made from an uncensored BF16 model is no better than a naive
+  quantization. melkorvp's uncensored NVFP4 is 0.027 KLD from Meta's NVFP4 on the author's
+  corpus, against 0.008 for the adapter.
+- **The other run-time route.** WaveCut's `Muse-Glimmer-1.5-30B-Uncensored-NVFP4-NInfer-all`
+  applies the ablation at run time in NInfer, but the author measured NInfer ~1.5x slower on
+  prefill and ~2x slower on decode than vLLM.
+- **The adapter** was written by DeepSeek when the author asked whether vLLM could apply the
+  edit during inference. It reproduces the ablation 1-to-1 and lets each request pick the
+  uncensored path or the original one.
 
 How the edit was made, by OpenUncensored's card:
 1. **The direction.** The refusal is decided in the model's private reasoning note, so the
@@ -120,15 +132,37 @@ ignored, `json_schema` returns extra fields).
 | `LORA_AS_MAIN` | `0` | `1`: the first adapter answers to `muse-glimmer`, the base to `muse-glimmer-base` |
 | `LORA_RUNTIME`, `LORA_LIBRARY`, `MAX_LORAS`, `MAX_LORA_RANK` | `0`, —, auto, auto | load adapters while serving (`POST /v1/load_lora_adapter`), the directories they may come from |
 | `DRAFT`, `SPEC_K`, `SPEC_SCHEDULE` | `dflash`, `15`, `[[1,3,15],[4,15,7],[16,31,3],[32,64,2]]` | |
+| `DRAFT_SAMPLE` | — | `probabilistic` or `probabilistic:S`: sampled drafts at S x the request's temperature (grumd0: `probabilistic:0.65`); for the model's default temperature 1.0, where greedy drafts are rejected more often. More GPU memory; not measured here |
 | `HUMMING` | `w4a16` | `all`, `off` |
 | `GMU`, `KV_DTYPE`, `MAX_MODEL_LEN`, `MAX_SEQS`, `MAX_BATCHED` | `0.7`, `auto`, `auto`, `64`, `8192` | |
-| `LANGUAGE_ONLY`, `COMPILATION_CONFIG` | `0`, — | |
+| `LANGUAGE_ONLY`, `NO_VIDEO`, `ATTN_BACKEND`, `COMPILATION_CONFIG` | `0`, `0`, —, — | text only; images but no video; `--attention-backend` (`TRITON_ATTN`, `FLASHINFER`) |
 | `HOST`, `PORT`, `API_KEY`, `MODEL_NAME`, `DETACH` | `0.0.0.0`, `8888`, —, `muse-glimmer`, `0` | |
 | `EXTRA_ARGS`, `EXTRA_ENV` | — | to `vllm serve` / the container |
 
 A request picks the adapter by `"model"`. Thinking cannot be switched off;
 `reasoning_effort` is `low`, `medium`, `high` or `xhigh`, at the top level of the request or in
 `chat_template_kwargs`. For `../bench/`, `GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}'`.
+
+## grumd0's own command (2x RTX 3080 20 GB), read for this one
+
+grumd0 serves the same model with these settings:
+- vLLM main + PR #75819, TP 2, 4 requests, 512-token batches, GMU 1.0;
+- FP8 KV with the sliding-window layers left BF16, prefix caching, no video;
+- FLASHINFER attention for the target, FLASH_ATTN for the drafter;
+- DFlash-2 at 15 drafts, sampled at 0.65 x the temperature;
+- the adapter as `muse-glimmer-openuncensored`.
+
+What carries over to the Spark:
+- **The draft sampling:** `DRAFT_SAMPLE=probabilistic:0.65`.
+- **FP8 KV for the global layers:** `KV_DTYPE=fp8`.
+- **No video:** `NO_VIDEO=1`.
+
+What does not:
+- **PR #75819** ("Muse Glimmer: keep the default backends for a quantized KV cache on SM86",
+  branch `perf/glimmer-sm86-local-attn`) is for Ampere GPUs; GB10 is sm_121.
+- **Prefix caching** is on by default in vLLM (`CacheConfig.enable_prefix_caching = True`).
+- **512-token batches and GMU 1.0** are for two 20 GB cards. Here the default `MAX_BATCHED`
+  8192 also has to hold 64 x 16 draft positions, which vLLM wants with LoRA.
 
 ## Expected speed on one Spark (published, not measured here)
 
