@@ -171,12 +171,15 @@ def setup(prepare_fn, device) -> bool:
             if not torch.equal(unpack(packed, n, k, inv_dev).cpu(), w):
                 raise ValueError(f"a random [{n} x {k}] weight does not round-trip")
         ops = _load_ops()
-        x = torch.randn(256, 512, generator=g).to(device=device, dtype=torch.bfloat16)
-        wf = torch.randn(128, 512, generator=g) * 0.02
+        # Explicit dtypes: SGLang loads the model under torch.set_default_dtype(bfloat16)
+        # (model_loader/utils.py), and fp8_scaled_mm takes float32 scales only.
+        f32 = torch.float32
+        x = torch.randn(256, 512, generator=g, dtype=f32).to(device=device, dtype=torch.bfloat16)
+        wf = torch.randn(128, 512, generator=g, dtype=f32) * 0.02
         s = wf.abs().amax(dim=1).clamp_min(1e-12) / 448.0
         wq = (wf / s[:, None]).to(torch.float8_e4m3fn).to(device)
         xq, xs = ops["quant"](x)
-        out = ops["mm"](xq, wq.t(), xs, s.to(device).view(-1, 1), torch.bfloat16)
+        out = ops["mm"](xq, wq.t(), xs.to(f32), s.to(device=device, dtype=f32).view(-1, 1), torch.bfloat16)
         ref = x.float() @ (wq.float() * s.to(device)[:, None]).T
         err = ((out.float() - ref).norm() / ref.norm()).item()
         if not err < 0.08:
@@ -229,7 +232,7 @@ def apply_w8a8(layer, x, bias=None):
         outs = []
         for i in range(0, rows, CHUNK_ROWS):
             xq, xs = ops["quant"](x2[i:i + CHUNK_ROWS].contiguous())
-            outs.append(ops["mm"](xq, w.t(), xs, layer._gb10_wscale_col, x.dtype, bias))
+            outs.append(ops["mm"](xq, w.t(), xs.float(), layer._gb10_wscale_col, x.dtype, bias))
         out = outs[0] if len(outs) == 1 else torch.cat(outs)
         _state["used"] += 1
         return out.view(*x.shape[:-1], n_pad)

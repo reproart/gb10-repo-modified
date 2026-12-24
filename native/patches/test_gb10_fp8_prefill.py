@@ -176,6 +176,22 @@ class RoutingTest(unittest.TestCase):
         self.assertFalse(self.p.setup(fake_prepare, "cpu"))
         self.assertIn("off by", self.p._state["why"])
 
+    def test_setup_passes_float32_scales_under_a_bfloat16_default(self):
+        # SGLang loads the model under torch.set_default_dtype(bfloat16); fp8_scaled_mm
+        # refuses scales that are not float32 ("scales_b must be Float32").
+        def strict_mm(xq, wt, xs, ws, dtype, bias=None):
+            if xs.dtype != torch.float32 or ws.dtype != torch.float32:
+                raise RuntimeError("scales_b must be Float32")
+            return fake_mm(xq, wt, xs, ws, dtype, bias)
+        self.p._ops["mm"] = strict_mm
+        old = torch.get_default_dtype()
+        torch.set_default_dtype(torch.bfloat16)
+        try:
+            ok = self.p.setup(fake_prepare, "cpu")
+        finally:
+            torch.set_default_dtype(old)
+        self.assertTrue(ok, self.p._state["why"])
+
     def test_prefill_rows_take_w8a8_decode_rows_marlin(self):
         m, wd = self.layer()
         self.assertTrue(self.p.mark(m, fake_prepare))
