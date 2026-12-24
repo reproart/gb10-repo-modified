@@ -93,6 +93,9 @@ DRAFT_VOCAB="${DRAFT_VOCAB-$ROOT/sglang-qwen4/draft-vocab-32768.json}"
 #   STRICT_THINKING  --enable-strict-thinking (per-request thinking budgets enforced)
 #   ARCH_ENV         TORCH_CUDA_ARCH_LIST / FLASHINFER_CUDA_ARCH_LIST 12.1a, CUTE_DSL_ARCH sm_121a
 #   IMAGE_FIX        the text "<image>" stops counting as an image (patches/gb10_qwen4.py)
+#   GEMV_FIX         few-row BF16 GEMMs of SGLang's bf16_gemm_dispatch (the GDN layers'
+#                    fused input projection) on SGLang's SM12x GEMV instead of cuBLAS
+#                    (patches/gb10_qwen4.py; ~15 ms of a 45.7 ms DFlash2 round on cuBLAS)
 # (--enable-cache-report is on for every profile, scripts/serve-sglang.sh.)
 REPLAYSSM="${REPLAYSSM:-1}"
 MAMBA_TRACK="${MAMBA_TRACK-1024}"
@@ -101,6 +104,7 @@ SLEEP_ON_IDLE="${SLEEP_ON_IDLE:-1}"
 STRICT_THINKING="${STRICT_THINKING:-1}"
 ARCH_ENV="${ARCH_ENV:-1}"
 IMAGE_FIX="${IMAGE_FIX:-1}"
+GEMV_FIX="${GEMV_FIX:-1}"
 
 # The cookbook's DGX Spark cell: FlashInfer GDN, BF16 recurrent state, FP8 QSA
 # indexer; mem 0.65 for NVFP4 (and FP8 + DFlash2), 0.60 for FP8 otherwise.
@@ -166,10 +170,11 @@ model_env() {
     export TORCH_CUDA_ARCH_LIST=12.1a FLASHINFER_CUDA_ARCH_LIST=12.1a CUTE_DSL_ARCH=sm_121a
   fi
   local hooks=0
-  unset GB10_QWEN4_LORA GB10_QWEN_IMAGE_ALIAS
+  unset GB10_QWEN4_LORA GB10_QWEN_IMAGE_ALIAS GB10_QWEN4_GEMV
   qwen4_lora_env
   if [ "${#LORA_PATHS[@]}" -gt 0 ] && [ "$LORA_PATCH" = 1 ]; then export GB10_QWEN4_LORA=1; hooks=1; fi
   if [ "$IMAGE_FIX" = 1 ] && [ "$MULTIMODAL" = 1 ]; then export GB10_QWEN_IMAGE_ALIAS=1; hooks=1; fi
+  if [ "$GEMV_FIX" = 1 ]; then export GB10_QWEN4_GEMV=1; hooks=1; fi
   if [ "$hooks" = 1 ]; then
     case ":${PYTHONPATH:-}:" in
       *":$ROOT/patches:"*) ;;
@@ -251,10 +256,10 @@ model_summary() {
     mtp) spec="MTP (NEXTN $MTP_STEPS/1/$MTP_DRAFT_TOKENS${VOCAB_PT:+, draft vocab $(basename "$DRAFT_VOCAB")})" ;;
     *) spec="no draft" ;;
   esac
-  printf '%s, %s; replayssm %s, GDN checkpoints every %s (level %s), sleep-on-idle %s, strict thinking %s, arch env %s, <image> fix %s' \
+  printf '%s, %s; replayssm %s, GDN checkpoints every %s (level %s), sleep-on-idle %s, strict thinking %s, arch env %s, <image> fix %s, SM12x GEMV dispatch %s' \
     "$WEIGHTS" "$spec" "$([ "$REPLAYSSM" = 1 ] && [ "$STRATEGY" != off ] && echo on || echo off)" \
     "${MAMBA_TRACK:-default}" "${CACHE_LEVEL:-default}" "$SLEEP_ON_IDLE" "$STRICT_THINKING" "$ARCH_ENV" \
-    "$([ -n "${GB10_QWEN_IMAGE_ALIAS:-}" ] && echo on || echo off)"
+    "$([ -n "${GB10_QWEN_IMAGE_ALIAS:-}" ] && echo on || echo off)" "$GEMV_FIX"
   [ "${#LORA_PATHS[@]}" -gt 0 ] && printf '; LoRA %s (model id %s:<adapter>)' \
     "$(printf '%s ' "${LORA_PATHS[@]%%=*}" | sed 's/ $//')" "$SERVED_MODEL_NAME"
   return 0

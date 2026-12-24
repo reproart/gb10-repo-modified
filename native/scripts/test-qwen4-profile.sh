@@ -70,9 +70,9 @@ has --enable-linear-replayssm-spec && [ "$(after --mamba-track-interval)" = 1024
   has --enable-cache-report && [ "$(after --qsa-indexer-dtype)" = fp8_e4m3 ] && [ "$(after --mamba-ssm-dtype)" = bfloat16 ] &&
   [ "$(after --linear-attn-decode-backend)" = flashinfer ] && has --enable-multimodal && [ "$(after --tool-call-parser)" = qwen4 ]
 check "default: sojufx's flags, the cookbook's QSA / GDN settings, images, qwen4 parsers" $?
-env_has TORCH_CUDA_ARCH_LIST=12.1a && env_has CUTE_DSL_ARCH=sm_121a && env_has GB10_QWEN_IMAGE_ALIAS=1 &&
+env_has TORCH_CUDA_ARCH_LIST=12.1a && env_has CUTE_DSL_ARCH=sm_121a && env_has GB10_QWEN_IMAGE_ALIAS=1 && env_has GB10_QWEN4_GEMV=1 &&
   ! env_has GB10_QWEN4_LORA=1 && grep -q "^PYTHONPATH=$ROOT/patches" "$T/env"
-check "default: the 12.1a arch environment, the <image> hook on, patches/ on PYTHONPATH" $?
+check "default: the 12.1a arch environment, the <image> and SM12x GEMV hooks on, patches/ on PYTHONPATH" $?
 
 run STRATEGY=mtp; rc=$?
 [ "$rc" = 0 ] && [ "$(after --speculative-algorithm)" = NEXTN ] && [ "$(after --speculative-num-steps)" = 3 ] &&
@@ -88,10 +88,10 @@ run WEIGHTS=fp8 MODEL_DIR="$F" STRATEGY=mtp; rc=$?
 [ "$rc" = 0 ] && [ "$(after --model-path)" = "$F" ] && ! has --no-ple-offload-embedding && [ "$(after --mem-fraction-static)" = 0.60 ]
 check "WEIGHTS=fp8 with MTP: PLE in unified memory, mem 0.60" $?
 
-run STRATEGY=off REPLAYSSM=0 MAMBA_TRACK= CACHE_LEVEL= SLEEP_ON_IDLE=0 STRICT_THINKING=0 ARCH_ENV=0 IMAGE_FIX=0; rc=$?
+run STRATEGY=off REPLAYSSM=0 MAMBA_TRACK= CACHE_LEVEL= SLEEP_ON_IDLE=0 STRICT_THINKING=0 ARCH_ENV=0 IMAGE_FIX=0 GEMV_FIX=0; rc=$?
 [ "$rc" = 0 ] && ! has --speculative-algorithm && ! has --enable-linear-replayssm-spec && ! has --mamba-track-interval &&
   ! has --hybrid-cache-checkpoints-level && ! has --sleep-on-idle && ! has --enable-strict-thinking &&
-  ! env_has TORCH_CUDA_ARCH_LIST=12.1a && ! env_has GB10_QWEN_IMAGE_ALIAS=1
+  ! env_has TORCH_CUDA_ARCH_LIST=12.1a && ! env_has GB10_QWEN_IMAGE_ALIAS=1 && ! env_has GB10_QWEN4_GEMV=1
 check "everything off: no draft, none of sojufx's flags, no arch environment, no hook" $?
 
 run LORA="mine=$L"; rc=$?

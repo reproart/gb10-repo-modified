@@ -10,7 +10,8 @@ own get_hidden_dim is left alone. The Qwen VL processor's image regex loses the
 "<image>" alternative after __init__ (subclasses too), still matches the vision
 tokens, and the combined regex is rebuilt. With GB10_SGLANG_SRC, the anchors are
 checked in the real files: the Qwen4 class has no get_hidden_dim of its own, and
-the processor's regex ends in "|<image>".
+the processor's regex ends in "|<image>", the BF16 dispatch has no SM12x branch and the GDN
+layers' fused input projection goes through it.
 """
 
 import os
@@ -115,6 +116,54 @@ class ImageAlias(unittest.TestCase):
         self.assertFalse(q.drop_alias(None))
 
 
+def unquant_module(eligible_rows=32):
+    m = types.ModuleType("sglang.srt.layers.quantization.unquant")
+    calls = []
+
+    def orig(x, weight, bias, addend=None):
+        calls.append(("cublas", x, addend is not None))
+        return "cublas" if addend is None else "cublas+addend"
+
+    def eligible(x, weight, bias=None):
+        return x <= eligible_rows and bias is None
+
+    class Out(str):
+        def add_(self, other):
+            calls.append(("add", other))
+            return Out(self + "+addend")
+
+    def gemv(x, weight, bias=None):
+        calls.append(("gemv", x))
+        return Out("gemv")
+
+    m._bf16_gemm_dispatch_impl = orig
+    m._sm12x_bf16_gemv_eligible = eligible
+    m._sm12x_bf16_gemv = gemv
+
+    def bf16_gemm_dispatch(x, weight, bias):   # the custom op: a global lookup at call time, as SGLang's
+        return m._bf16_gemm_dispatch_impl(x, weight, bias)
+
+    m.bf16_gemm_dispatch = bf16_gemm_dispatch
+    return m, calls
+
+
+class GemvDispatch(unittest.TestCase):
+    def test_few_rows_to_gemv(self):
+        m, calls = unquant_module()
+        self.assertTrue(q.apply_gemv_dispatch(m))
+        self.assertEqual(m.bf16_gemm_dispatch(8, "w", None), "gemv")
+        self.assertEqual(m._bf16_gemm_dispatch_impl(8, "w", None, addend="a"), "gemv+addend")
+        self.assertEqual(m.bf16_gemm_dispatch(4096, "w", None), "cublas", "prefill keeps cuBLAS")
+        self.assertEqual(m._bf16_gemm_dispatch_impl(8, "w", "bias"), "cublas", "not eligible: the old route")
+        self.assertEqual([c[0] for c in calls], ["gemv", "gemv", "add", "cublas", "cublas"])
+        self.assertFalse(q.apply_gemv_dispatch(m), "a second run changes nothing")
+
+    def test_missing_pieces(self):
+        m = types.ModuleType("sglang.srt.layers.quantization.unquant")
+        m._bf16_gemm_dispatch_impl = lambda *a: None
+        self.assertFalse(q.apply_gemv_dispatch(m))
+
+
 @unittest.skipUnless(os.environ.get("GB10_SGLANG_SRC"), "GB10_SGLANG_SRC not set")
 class RealSources(unittest.TestCase):
     def setUp(self):
@@ -126,6 +175,15 @@ class RealSources(unittest.TestCase):
         self.assertNotIn("def get_hidden_dim", body)
         self.assertNotIn("supported_lora_modules", body)
         self.assertIn("Qwen3_5ForCausalLM", src)
+
+    def test_dispatch_lacks_sm12x_branch(self):
+        src = (self.root / "layers/quantization/unquant.py").read_text()
+        body = src.split("def _bf16_gemm_dispatch_impl(", 1)[1].split("\ndef ", 1)[0]
+        self.assertNotIn("_sm12x_bf16_gemv", body)
+        self.assertIn("def _sm12x_bf16_gemv_eligible(", src)
+        self.assertIn("return _bf16_gemm_dispatch_impl(x, weight, bias)", src)
+        gdn = (self.root / "models/qwen3_5.py").read_text()
+        self.assertIn("bf16_gemm_dispatch(\n                hidden_states, self._fused_in_proj_weight", gdn)
 
     def test_processor_regex_has_alias(self):
         src = (self.root / "multimodal/processors/qwen_vl.py").read_text()

@@ -51,8 +51,8 @@ has --enable-linear-replayssm-spec && [ "$(after --mamba-track-interval)" = 1024
   has --enable-strict-thinking && ! has --cuda-graph-max-bs-decode
 check "default: sojufx's flags (ReplaySSM, GDN checkpoints 1024 / level 3, cache report, sleep, strict thinking)" $?
 has TORCH_CUDA_ARCH_LIST=12.1a && has FLASHINFER_CUDA_ARCH_LIST=12.1a && has CUTE_DSL_ARCH=sm_121a &&
-  [ "$(patches)" = "GB10_PATCHES=sglang_qwen_image_alias.py" ] && has "$HERE/patches:/gb10-patches:ro"
-check "default: the 12.1a arch environment, the <image> fix mounted and named" $?
+  [ "$(patches)" = "GB10_PATCHES=sglang_qwen_image_alias.py sglang_sm12x_gemv_dispatch.py" ] && has "$HERE/patches:/gb10-patches:ro"
+check "default: the 12.1a arch environment, the <image> fix and the SM12x GEMV dispatch mounted and named" $?
 
 run WEIGHTS=nvfp4 MODEL_DIR="$N" STRATEGY=dflash2; rc=$?
 [ "$rc" = 0 ] && has --no-ple-offload-embedding && [ "$(after --speculative-algorithm)" = DFLASH ] &&
@@ -60,7 +60,7 @@ run WEIGHTS=nvfp4 MODEL_DIR="$N" STRATEGY=dflash2; rc=$?
   [ "$(after --mem-fraction-static)" = 0.65 ] && has --enable-linear-replayssm-spec
 check "nvfp4 + dflash2: PLE in GPU memory, the draft read-only, block verification, mem 0.65, ReplaySSM" $?
 
-run REPLAYSSM=0 MAMBA_TRACK= CACHE_LEVEL= CACHE_REPORT=0 SLEEP_ON_IDLE=0 STRICT_THINKING=0 ARCH_ENV=0 IMAGE_FIX=0; rc=$?
+run REPLAYSSM=0 MAMBA_TRACK= CACHE_LEVEL= CACHE_REPORT=0 SLEEP_ON_IDLE=0 STRICT_THINKING=0 ARCH_ENV=0 IMAGE_FIX=0 GEMV_FIX=0; rc=$?
 [ "$rc" = 0 ] && ! has --enable-linear-replayssm-spec && ! has --mamba-track-interval && ! has --hybrid-cache-checkpoints-level &&
   ! has --enable-cache-report && ! has --sleep-on-idle && ! has --enable-strict-thinking &&
   ! has TORCH_CUDA_ARCH_LIST=12.1a && [ -z "$(patches)" ] && ! has "$HERE/patches:/gb10-patches:ro"
@@ -71,15 +71,15 @@ run STRATEGY=off; rc=$?
 check "STRATEGY=off: no draft, no ReplaySSM (it verifies drafts)" $?
 
 run MULTIMODAL=0; rc=$?
-[ "$rc" = 0 ] && ! has --enable-multimodal && [ -z "$(patches)" ]
-check "MULTIMODAL=0: no <image> fix" $?
+[ "$rc" = 0 ] && ! has --enable-multimodal && [ "$(patches)" = "GB10_PATCHES=sglang_sm12x_gemv_dispatch.py" ]
+check "MULTIMODAL=0: no <image> fix (the GEMV dispatch stays)" $?
 
 run CUDA_GRAPH_BS=4 MAX_RUNNING=4; rc=$?
 [ "$rc" = 0 ] && [ "$(after --cuda-graph-max-bs-decode)" = 4 ] && [ "$(after --max-running-requests)" = 4 ]
 check "CUDA_GRAPH_BS=4 MAX_RUNNING=4: both flags" $?
 
 run LORA="mine=$L"; rc=$?
-[ "$rc" = 0 ] && has --enable-lora && has "mine=$L" && [ "$(patches)" = "GB10_PATCHES=sglang_qwen4_lora.py sglang_qwen_image_alias.py" ]
+[ "$rc" = 0 ] && has --enable-lora && has "mine=$L" && [ "$(patches)" = "GB10_PATCHES=sglang_qwen4_lora.py sglang_qwen_image_alias.py sglang_sm12x_gemv_dispatch.py" ]
 check "an adapter: the LoRA patch next to the <image> fix" $?
 
 run PROFILE=1 PROFILE_DIR="$T/prof"; rc=$?

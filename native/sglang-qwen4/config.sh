@@ -229,6 +229,13 @@ ARCH_ENV="${ARCH_ENV:-1}"
 #   drops that alternative (real images use Qwen's vision tokens). Our own
 #   patch, after sojufx's scripts/sglang_image_fix.py. With MULTIMODAL=1 only.
 IMAGE_FIX="${IMAGE_FIX:-1}"
+# GEMV_FIX: few-row BF16 GEMMs that go through SGLang's bf16_gemm_dispatch run on
+#   SGLang's own SM12x Triton GEMV instead of cuBLAS (patches/sglang_sm12x_gemv_dispatch.py).
+#   That is Qwen4's fused GDN input projection [12352 x 2048]: in the DFlash2 decode
+#   profile cuBLAS ran it at ~106 GB/s, 30 calls a round, ~15 ms of 45.7; the GEMV reads
+#   the other layers at ~236 GB/s. Same weights (lossless; the last bit can differ, as
+#   between cuBLAS kernels). 0 = SGLang as it is.
+GEMV_FIX="${GEMV_FIX:-1}"
 # CUDA_GRAPH_BS: --cuda-graph-max-bs-decode (sojufx: = MAX_RUNNING, 4); empty = SGLang's.
 CUDA_GRAPH_BS="${CUDA_GRAPH_BS:-}"
 
