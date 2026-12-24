@@ -13,8 +13,9 @@ fi
 parent="$(dirname "$MODEL_BF16_DIR")"
 mkdir -p "$MODEL_BF16_DIR"
 free_gb=$(df -BG --output=avail "$parent" | tail -1 | tr -dc 0-9)
-[ "$free_gb" -ge 70 ] || { echo "$parent has $free_gb GB free; the BF16 copy needs ~62 GB" >&2; exit 1; }
+MIN_FREE_GB="${MIN_FREE_GB:-70}"   # (both overridable for test-train.sh)
+[ "$free_gb" -ge "$MIN_FREE_GB" ] || { echo "$parent has $free_gb GB free; the BF16 copy needs ~62 GB" >&2; exit 1; }
 # a 62 GB write: never beside a GPU job (a Spark has hung so)
-"$LANE/../scripts/mem-prep.sh" idle || exit 1
+[ "${IDLE_CHECK:-1}" = 0 ] || "$LANE/../scripts/mem-prep.sh" idle || exit 1
 MOUNTS="$MODEL_BF16_DIR${MOUNTS:+ $MOUNTS}" NOVENV=1 LOG_NAME=dequant \
   exec "$LANE/train/run.sh" lora/dequant_base.py --src "$MODEL_DIR" --out "$MODEL_BF16_DIR" "$@"

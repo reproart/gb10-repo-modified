@@ -296,8 +296,9 @@ def compare(a):
     a.logprobs = str(Path(a.logprobs).expanduser())
     for k in ("save", "against"):
         v = getattr(a, k)
-        if v and Path(v).parent == Path():
-            setattr(a, k, str(here / v))
+        if v:
+            v = Path(v).expanduser()
+            setattr(a, k, str(here / v if v.parent == Path() else v))
     ref = json.loads(Path(a.logprobs).read_text())
     name_a = ref.get("source", "transformers")
     if a.against:

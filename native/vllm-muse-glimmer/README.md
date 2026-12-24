@@ -16,19 +16,26 @@ parsers. On top of that, **LoRA adapters on Meta's unchanged weights**. The defa
 adapter removes the model's refusals.
 
 ```bash
-./pull.sh                     # the image (~36 GB), its digest into image.lock (commit it)
+./pull.sh                     # the image (~36 GB) at the digest in image.lock
 ./fetch.sh                    # model, drafter, default LoRA at pinned revisions (19.3 GB)
 ./serve.sh                    # http://<host>:8888/v1: "muse-glimmer" (Meta's model) and
                               #   "muse-glimmer-uncensored" (the same + the LoRA); Ctrl-C stops it
 GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../bench/perf.py --only decode decode-ru decode-en
+GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../bench/lora_check.py --max-tokens 600
+                              # every adapter: routed by its name, answers vs the base, decode tok/s
+                              #   and the drafter's tokens per step with it (vLLM's counters)
 ./test-lane.sh                # serve.sh against stubs (23 checks)
+./train/test-train.sh         # train/'s dequant.sh, probe.sh, run.sh against stubs (12 checks)
 ```
+
+`lora_check.py` needs the `reasoning_effort` above: Muse's template ignores `enable_thinking`
+and thinks at `xhigh` by default, so the answers would end inside the thinking.
 
 ## Pins
 
 | | Repository | Revision |
 |---|---|---|
-| Image | `vllm/vllm-openai:muse-glimmer-15` | the digest in `image.lock` (written by `pull.sh`) |
+| Image | `vllm/vllm-openai:muse-glimmer-15` | `image.lock`: `sha256:7c2f42c2f79cecbca77046bd57f0c61c43295b1d7d48cf63148d7b190f49940f` (`rm image.lock && ./pull.sh` moves to the tag's current build) |
 | Model | `meta-models/Muse-Glimmer-1.5-30B-NVFP4` | `10be8b0abc62ea899ac715f7d9ad29517b203604` |
 | Drafter | `meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant` | `29586efd3008f8df8f0c6fd573ec283e3cd85e43` |
 | Default LoRA | `grumd0/Muse-Glimmer-1.5-30B-NVFP4-OpenUncensored-LoRA` | `4479d318f7950b5dd4d5233c4840a7b7fd1aef34` |
@@ -96,7 +103,8 @@ docker run --rm --entrypoint python3 -v "$PWD/lora:/lora:ro" -v /models:/models:
     the vLLM blog's batch-size schedule instead.
 
   The drafter runs without the adapter, so on text the adapter changes (answers the base
-  would refuse) fewer drafts are accepted.
+  would refuse) fewer drafts are accepted. `../bench/lora_check.py` measures it: its speed
+  section prints the tokens per verify step for the base and each adapter.
 - **Rank cap:** `--max-lora-rank` takes 1, 8, 16, 32, 64, ... `serve.sh` takes the largest `r` in
   `LORAS` and rounds it up: 1 for the default adapter, 32 with `LORA_RUNTIME=1`, for what is
   loaded later.
@@ -216,7 +224,11 @@ LORAS=none ./serve.sh         # then, on the host, the training numerics against
 python3 train/muse_lora_probe.py compare --logprobs ~/.cache/gb10-train/muse-probe-out/base-logprobs-fq.json
 python3 train/muse_lora_probe.py compare --logprobs ~/.cache/gb10-train/muse-probe-out/base-logprobs-nofq.json
 LORAS="probe=$HOME/.cache/gb10-train/muse-probe-out/adapter" ./serve.sh    # the probe's adapter, served
+GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../bench/lora_check.py probe --runs 0
 ```
+
+`dequant.sh` mounts `MODEL_BF16_DIR` writable, everything else read-only; `run.sh` mounts each
+path once (docker refuses a second mount at the same point).
 
 **`lora/dequant_base.py`** writes every tensor of the BF16 release under its name, so
 transformers' `MuseGlimmerForConditionalGeneration` loads it:
@@ -303,7 +315,9 @@ The steps after it, in order:
 | `fetch.sh` | model, drafter, default LoRA at their revisions (`hf download`) |
 | `serve.sh` | the server; `DETACH=1` in the background |
 | `test-lane.sh` | `serve.sh` against stubs |
+| `image.lock` | the image digest `serve.sh`, `pull.sh` and `train/run.sh` use |
 | `lora/edit_to_lora.py`, `lora/test_edit_to_lora.py` | a directional edit as a PEFT LoRA on NVFP4 / BF16 weights; its test |
 | `lora/dequant_base.py`, `lora/test_dequant_base.py` | the NVFP4 checkpoint as BF16 of the same values + the MLP input scales; its test |
 | `train/dequant.sh`, `train/probe.sh`, `train/run.sh` | make that base; the training probe; the runner (the serving image + transformers 5.27.1 / peft 0.22.0) |
+| `train/test-train.sh` | those three against stubs: mounts, arguments, refusals |
 | `train/muse_lora_probe.py`, `train/test_probe_cpu.py` | the probe (fake-quantized MLP inputs, LoRA, steps, logprobs vs vLLM); its CPU test |
