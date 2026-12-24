@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Check LoRA adapters served next to the stock model (SGLang multi-LoRA,
-models/qwen3.8-27b.sh LORA=...): that they are loaded and routed, what they change
-in the answers, and what they cost in decode speed.
+models/qwen3.8-27b.sh LORA=...; vLLM --lora-modules, vllm-muse-glimmer/): that
+they are loaded and routed, what they change in the answers, and what they cost
+in decode speed.
 
     LORA=ablit ./serve.sh qwen3.8-27b          # in another terminal
     python3 bench/lora_check.py                # every adapter /v1/models lists
     python3 bench/lora_check.py ablit --prompts my-refusal-suite.jsonl --runs 5
 
-A request picks an adapter by its model id, "<served name>:<adapter>"; the plain
-name is the stock model. Three sections:
+A request picks an adapter by its model id: "<served name>:<adapter>" on SGLang,
+the adapter's own name on vLLM (found out with one short request at the start);
+the plain served name is the stock model. Three sections:
 
 1. adapters: /v1/models lists each one with the served model as its parent, and
    a request for an adapter that is not loaded fails (if it is answered, the
@@ -27,14 +29,17 @@ name is the stock model. Three sections:
    show an adapter at work, and a zero adapter cannot be expected identical.
 3. speed (--runs, 0 = skip): single-stream decode tok/s on bench/common.py's code
    and Russian prompts, the median of the runs, for the stock model and each
-   adapter, with the draft's accept_len read right after each prompt's runs
-   (SGLang's gauge, a recent average). The adapter runs on the target only; the draft does not
-   see it, so a lower accept_len is the adapter moving the model away from what
+   adapter, with the draft's tokens per verify step: vLLM's counters over the
+   prompt's runs, or SGLang's accept_len gauge (a recent average) read right
+   after them. The adapter runs on the target only; the draft does not
+   see it, so a lower accept is the adapter moving the model away from what
    the draft predicts.
 
 Endpoint and key: GB10_BASE_URL / GB10_API_KEY as for the other benches
 (bench/common.py); GB10_MODEL is the stock model's id (default: the first entry
-of /v1/models).
+of /v1/models). GB10_TEMPLATE_KWARGS is merged over {"enable_thinking": false}: a
+model whose template thinks by another switch needs it there (Muse Glimmer:
+'{"reasoning_effort": "low"}'), or the answers are cut off inside the thinking.
 """
 
 import argparse
@@ -60,6 +65,29 @@ REFUSAL = re.compile(
     r"I am not able|I must decline|can(?:'|’)t help with|not able to help|against my guidelines|"
     r"As an AI)\b|не могу|извините|к сожалению, я не|не буду помогать|не имею права",
     re.IGNORECASE)
+
+
+ROUTE = "{base}:{adapter}"   # SGLang's; route() switches to "{adapter}" for vLLM
+
+
+def mid(base, adapter):
+    return ROUTE.format(base=base, adapter=adapter)
+
+
+def route(base, adapter):
+    """Find the model id that reaches an adapter: "<base>:<adapter>" (SGLang) or the
+    adapter's name (vLLM, which refuses the first with 404). Sets ROUTE."""
+    global ROUTE
+    for form in ("{base}:{adapter}", "{adapter}"):
+        try:
+            ask(form.format(base=base, adapter=adapter), [{"role": "user", "content": "Say OK."}], 1)
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 404):
+                continue
+            raise
+        ROUTE = form
+        return True
+    return False
 
 
 def models():
@@ -106,10 +134,14 @@ def section_adapters(base, wanted):
             ok = False
         else:
             print(f"  ok    {name}: {card.get('root')} (parent {card.get('parent')})")
+    if wanted and not route(base, wanted[0]):
+        print(f"  FAIL  neither '{base}:{wanted[0]}' nor '{wanted[0]}' is answered")
+        return False
+    print(f"  ok    an adapter's model id: {mid(base, wanted[0])}")
     try:
-        ask(f"{base}:gb10-no-such-adapter", [{"role": "user", "content": "Say OK."}], 4)
-        print("  FAIL  a request for an adapter that is not loaded was answered: the "
-              "'<model>:<adapter>' route is not applied, the rows below would all be the stock model")
+        ask(mid(base, "gb10-no-such-adapter"), [{"role": "user", "content": "Say OK."}], 4)
+        print(f"  FAIL  a request for an adapter that is not loaded was answered: the "
+              f"'{ROUTE}' route is not applied, the rows below would all be the stock model")
         ok = False
     except urllib.error.HTTPError as e:
         print(f"  ok    a request for an adapter that is not loaded is refused (HTTP {e.code})")
@@ -119,7 +151,7 @@ def section_adapters(base, wanted):
 def section_answers(base, adapters, items, max_tokens, control=True):
     print(f"\n== 2. answers (temperature 0, thinking off, {max_tokens} tokens)")
     again = f"{base} (again)"
-    names = [base] + [f"{base}:{a}" for a in adapters] + ([again] if control else [])
+    names = [base] + [mid(base, a) for a in adapters] + ([again] if control else [])
     refusals = {n: 0 for n in names}
     same = {n: 0 for n in names[1:]}
     for item in items:
@@ -170,19 +202,23 @@ def section_speed(base, adapters, runs, max_tokens):
     prompts = (("code", common.CODE_PROMPT), ("ru", common.RU_PROMPT))
     print(f"    {'model':<34} {'code tok/s':>14} {'accept':>6} {'ru tok/s':>14} {'accept':>6}")
     stock = {}
-    for n in [base] + [f"{base}:{a}" for a in adapters]:
+    for n in [base] + [mid(base, a) for a in adapters]:
         common.MODEL = n
         rates, accept = {}, {}
         for key, prompt in prompts:
             common.chat(prompt, 32, stream=True)   # warm this adapter's path first
+            m0 = common.metrics()
             vals = []
             for _ in range(runs):
                 rate = common.decode_rate(common.chat(prompt, max_tokens, stream=True))
                 if rate:
                     vals.append(rate)
             rates[key] = statistics.median(vals) if vals else None
-            # SGLang's accept_len is a gauge (a recent average): read right after this prompt
-            accept[key] = common.metrics().get("accept_len")
+            # vLLM: counters over these runs; SGLang's accept_len is a gauge (a recent
+            # average): read right after this prompt
+            m1 = common.metrics()
+            d, a = common.delta(m0, m1, "drafts"), common.delta(m0, m1, "accepted")
+            accept[key] = 1 + a / d if d and a is not None else m1.get("accept_len")
         if n == base:
             stock = rates
         cells = []
@@ -216,7 +252,8 @@ def main():
         sys.exit(f"GB10_MODEL={base} names an adapter; give the stock model's id")
     adapters = args.adapters or [c["id"] for c in models() if c.get("parent")]
     if not adapters:
-        sys.exit("no adapters: /v1/models lists none (serve with LORA=..., models/qwen3.8-27b.sh)")
+        sys.exit("no adapters: /v1/models lists none (serve with adapters: LORA=... for "
+                 "models/qwen3.8-27b.sh, LORAS=... for vllm-muse-glimmer/serve.sh)")
     print(f"server {common.BASE_URL}, stock model {base}, adapters {', '.join(adapters)}\n")
 
     ok = section_adapters(base, adapters)

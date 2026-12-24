@@ -60,20 +60,32 @@ args=(
   --rm --init --name gb10-train-muse
   --gpus all --ipc host --network host --shm-size 16g
   --ulimit memlock=-1 --ulimit stack=67108864
-  -v "$REPO_ROOT:$REPO_ROOT:ro"
-  -v "$TRAIN_CACHE:$TRAIN_CACHE"
   -e "TRAIN_CACHE=$TRAIN_CACHE" -e "PIP_PKGS=$PIP_PKGS" -e "NOVENV=$NOVENV"
   -e "LANE=$LANE" -e "SCRIPT=$script"
   -e "HF_HOME=$TRAIN_CACHE/hf" -e "TRITON_CACHE_DIR=$TRAIN_CACHE/triton" -e PYTHONUNBUFFERED=1
   --entrypoint bash
 )
-[ -d "$MODEL_DIR" ] && args+=(-v "$MODEL_DIR:$MODEL_DIR:ro")
-[ -d "$MODEL_BF16_DIR" ] && args+=(-v "$MODEL_BF16_DIR:$MODEL_BF16_DIR:ro")
+# Each path once: docker refuses a second mount at the same point ("Duplicate
+# mount point"), so read-write (TRAIN_CACHE, MOUNTS) first and a read-only one
+# only where nothing is mounted yet (dequant.sh hands MODEL_BF16_DIR over in
+# MOUNTS to write it).
+mounted=" "
+add_mount() {  # add_mount <dir> [ro]
+  local d
+  d="$(cd "$1" && pwd)" || { echo "no directory $1 to mount" >&2; exit 2; }
+  case "$mounted" in *" $d "*) return 0 ;; esac
+  mounted="$mounted$d "
+  args+=(-v "$d:$d${2:+:$2}")
+}
 workdir="$TRAIN_CACHE"
+add_mount "$TRAIN_CACHE"
 for m in $MOUNTS; do
-  m="$(cd "$m" && pwd)"; args+=(-v "$m:$m")
-  case "$PWD/" in "$m"/*) workdir="$PWD" ;; esac
+  add_mount "$m"
+  m="$(cd "$m" && pwd)"; case "$PWD/" in "$m"/*) workdir="$PWD" ;; esac
 done
+add_mount "$REPO_ROOT" ro
+[ -d "$MODEL_DIR" ] && add_mount "$MODEL_DIR" ro
+[ -d "$MODEL_BF16_DIR" ] && add_mount "$MODEL_BF16_DIR" ro
 case "$PWD/" in "$REPO_ROOT"/*|"$TRAIN_CACHE"/*) workdir="$PWD" ;; esac
 args+=(-w "$workdir")
 [ -t 0 ] && [ -t 1 ] && args+=(-it)
