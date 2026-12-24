@@ -8,8 +8,8 @@ Three checkpoints fit a Spark:
 
 | `WEIGHTS` | repository | size | PLE table | `--mem-fraction-static` |
 |---|---|---|---|---|
-| `fp8` (default) | `Qwen/Qwen4-35B-A3B-FP8` | ~56 GiB | ~19 GiB, kept in unified memory | 0.60 (0.65 with DFlash2) |
-| `nvfp4` | `RadixArk/Qwen4-35B-A3B-NVFP4` | ~44 GiB | in GPU memory (`--no-ple-offload-embedding`) | 0.65 |
+| `fp8` | `Qwen/Qwen4-35B-A3B-FP8` | ~56 GiB | ~19 GiB, kept in unified memory | 0.60 (0.65 with DFlash2) |
+| `nvfp4` (default since 2026-12-24, with the FP8 hooks below) | `RadixArk/Qwen4-35B-A3B-NVFP4` | ~44 GiB | in GPU memory (`--no-ple-offload-embedding`) | 0.65 |
 | `bf16` | `Qwen/Qwen4-35B-A3B` | ~106 GiB | ~38 GiB mapped from NVMe (`--ple-offload-backend file`) | 0.70 |
 
 SGLang 1.0.1 (2026-12-22) is the first release with the model (`../models/qwen4-35b.sh` runs it
@@ -88,7 +88,7 @@ Every start passes the cookbook's common DGX Spark flags:
 
 | `STRATEGY` | draft | flags |
 |---|---|---|
-| `mtp` (default) | the checkpoint's MTP head | `--speculative-algorithm NEXTN`, 2 steps / top-1 / 3 verified (`MTP_STEPS`, `MTP_DRAFT_TOKENS`; the cookbook has 3/1/4) |
+| `mtp` (default) | the checkpoint's MTP head | `--speculative-algorithm NEXTN`, 3 steps / top-1 / 4 verified, the cookbook's (`MTP_STEPS`, `MTP_DRAFT_TOKENS`) |
 | `dflash2` | `RadixArk/Qwen4-35B-A3B-Dflash2` (fp8 / nvfp4 only) | `--speculative-algorithm DFLASH`, `--speculative-dflash-block-size 8`, `--speculative-draft-kv-cache-dtype bf16`, `--speculative-use-block-verification` |
 | `off` | none | |
 
@@ -459,8 +459,9 @@ from fewer bytes:
   sojufx measured `fast` +10-16% with their eval unchanged;
 - **the hyper-connection mix in FP8** (`../patches/gb10_fp8_hc.py`, written for Flash-Next): ~-1.7 ms.
 
-**FP8 weight-only (`FP8_SIDE`, `FP8_HEAD`, `FP8_DFLASH`; 2026-12-24, off by default until
-measured).** `../patches/gb10_fp8_side.py`, written for Qwen3.8-Flash-Next on the same `qwen4_exp`
+**FP8 weight-only (`FP8_SIDE`, `FP8_HEAD`, `FP8_DFLASH`; 2026-12-24; `auto` by default: on with
+NVFP4 and no adapter, each where its strategy allows it; off with fp8 / bf16 weights or an
+adapter, not measured there; 0 or 1 forces).** `../patches/gb10_fp8_side.py`, written for Qwen3.8-Flash-Next on the same `qwen4_exp`
 class (+21% decode there), converts at load, without a new checkpoint:
 - **`FP8_SIDE=1`:** the GDN `in_proj_qkvz` / `in_proj_ba` / `out_proj`, attention qkv / o, the PLE
   key / value projections and the shared expert, in the target and the MTP draft, to FP8 E4M3 with

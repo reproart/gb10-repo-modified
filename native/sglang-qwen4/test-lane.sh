@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # serve.sh against stubs (no GPU, no docker, no network): `docker` records the
 # command it would run; stand-in checkpoint, draft and adapter directories.
-# Checks the SGLang command for: the default (FP8, MTP, sojufx's flags, the arch
-# environment, the <image> fix), NVFP4 + DFlash2 (PLE in GPU memory, the draft
+# Checks the SGLang command for: the default (NVFP4 + FP8 hooks, MTP, sojufx's flags, the
+# arch environment, the <image> fix), FP8_* auto per weights / strategy / adapter, NVFP4 + DFlash2 (PLE in GPU memory, the draft
 # read-only, block verification, mem 0.65), each of sojufx's flags off, no
 # ReplaySSM without a draft, no <image> fix without images, the CUDA-graph cap,
 # an adapter (the LoRA patch next to the <image> fix), PROFILE=1 (admin key, trace
@@ -44,8 +44,11 @@ patches() { grep -x 'GB10_PATCHES=.*' "$T/cmd" 2>/dev/null | head -1; }
 
 run; rc=$?
 [ "$rc" = 0 ] && [ "$(after --model-path)" = "$M" ] && [ "$(after --speculative-algorithm)" = NEXTN ] &&
-  [ "$(after --mem-fraction-static)" = 0.60 ] && [ "$(after --kv-cache-dtype)" = bf16 ]
-check "default: FP8, MTP, mem 0.60, BF16 KV" $?
+  [ "$(after --mem-fraction-static)" = 0.65 ] && [ "$(after --kv-cache-dtype)" = bf16 ] && has --no-ple-offload-embedding
+check "default: NVFP4 (PLE in GPU memory), MTP, mem 0.65, BF16 KV" $?
+run WEIGHTS=fp8; rc=$?
+[ "$rc" = 0 ] && [ "$(after --mem-fraction-static)" = 0.60 ] && ! has --no-ple-offload-embedding
+check "WEIGHTS=fp8: PLE in unified memory, mem 0.60" $?
 has --enable-linear-replayssm-spec && [ "$(after --mamba-track-interval)" = 1024 ] &&
   [ "$(after --hybrid-cache-checkpoints-level)" = 3 ] && has --enable-cache-report && has --sleep-on-idle &&
   has --enable-strict-thinking && ! has --cuda-graph-max-bs-decode
@@ -92,9 +95,20 @@ check "PROFILE=1: an admin key (saved, mode 600) and the trace directory mounted
 run; ! has --admin-api-key
 check "no admin key without PROFILE" $?
 
-run; ! has "$HERE/../patches:/gb10-native-patches:ro" && ! has GB10_FP8_SIDE=1
-check "no FP8 by default: native patches not mounted" $?
-run WEIGHTS=nvfp4 FP8_SIDE=1 FP8_HEAD=1; rc=$?
+run; rc=$?
+[ "$rc" = 0 ] && has "$HERE/../patches:/gb10-native-patches:ro" && has GB10_FP8_SIDE=1 &&
+  has GB10_FP8_TARGET_HEAD=1 && ! has GB10_FP8_DFLASH=1
+check "default (NVFP4, MTP): FP8 side layers and heads" $?
+run STRATEGY=dflash2; rc=$?
+[ "$rc" = 0 ] && has GB10_FP8_SIDE=1 && has GB10_FP8_DFLASH=1 && ! has GB10_FP8_TARGET_HEAD=1
+check "default with DFlash2: FP8 side layers and the draft, BF16 heads" $?
+run WEIGHTS=fp8; ! has "$HERE/../patches:/gb10-native-patches:ro" && ! has GB10_FP8_SIDE=1
+check "WEIGHTS=fp8: no FP8 hooks, native patches not mounted" $?
+run LORA="mine=$L"; ! has GB10_FP8_SIDE=1 && ! has GB10_FP8_TARGET_HEAD=1
+check "an adapter: no FP8 hooks by default" $?
+run FP8_SIDE=0 FP8_HEAD=0; ! has "$HERE/../patches:/gb10-native-patches:ro"
+check "FP8_SIDE=0 FP8_HEAD=0: off" $?
+run WEIGHTS=fp8 FP8_SIDE=1 FP8_HEAD=1; rc=$?
 [ "$rc" = 0 ] && has "$HERE/../patches:/gb10-native-patches:ro" && has GB10_FP8_SIDE=1 && has GB10_FP8_SIDE_PREFILL=marlin &&
   has GB10_FP8_TARGET_HEAD=1 && has GB10_FP8_DRAFT_HEAD=1 && ! has GB10_FP8_DFLASH=1 && grep -q "gb10-native-patches:\$PYTHONPATH" "$T/cmd"
 check "FP8_SIDE=1 FP8_HEAD=1 (MTP): the hooks' environment, ../patches mounted and first on PYTHONPATH" $?

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # models/qwen4-35b.sh through scripts/serve-sglang.sh against stubs (no GPU, no
 # SGLang): a stand-in venv whose python records the sglang.launch_server command
-# and the server's environment. Checks the default (NVFP4 + DFlash2, sojufx's
+# and the server's environment. Checks the default (NVFP4 + FP8 hooks + MTP, sojufx's
 # flags, the arch environment, the <image> fix hook), MTP with the draft
 # vocabulary, FP8, every flag off, an adapter (the LoRA hook), the refusals, and
 # what the installer reads from the profile (SGLang 1.0.1, the cu134 index, no
@@ -60,11 +60,19 @@ env_has() { grep -qxF -- "$1" "$T/env" 2>/dev/null; }
 
 run; rc=$?
 [ "$rc" = 0 ] && [ "$(after --model-path)" = "$N" ] && has --no-ple-offload-embedding &&
-  [ "$(after --speculative-algorithm)" = DFLASH ] && [ "$(after --speculative-draft-model-path)" = "$D" ] &&
+  [ "$(after --speculative-algorithm)" = NEXTN ] && [ "$(after --speculative-num-steps)" = 3 ] &&
+  [ "$(after --speculative-num-draft-tokens)" = 4 ] && [ "$(after --speculative-token-map)" = "$VPT" ] &&
+  ! has --speculative-draft-model-path && has --enable-linear-replayssm-spec &&
+  [ "$(after --mem-fraction-static)" = 0.65 ] && [ "$(after --kv-cache-dtype)" = bf16 ] &&
+  [ "$(after --served-model-name)" = qwen4-35b ]
+check "default: NVFP4 (PLE in GPU memory), MTP 3/1/4 with Qwen4's 32K draft vocabulary, mem 0.65, BF16 KV" $?
+run STRATEGY=dflash2; rc=$?
+[ "$rc" = 0 ] && [ "$(after --speculative-algorithm)" = DFLASH ] && [ "$(after --speculative-draft-model-path)" = "$D" ] &&
   [ "$(after --speculative-dflash-block-size)" = 8 ] && has --speculative-use-block-verification &&
   [ "$(after --mem-fraction-static)" = 0.65 ] && [ "$(after --kv-cache-dtype)" = bf16 ] &&
   [ "$(after --served-model-name)" = qwen4-35b ]
-check "default: NVFP4 (PLE in GPU memory), DFlash2 block 8 with block verification, mem 0.65, BF16 KV" $?
+check "STRATEGY=dflash2: block 8 with block verification, mem 0.65" $?
+run; rc=$?
 has --enable-linear-replayssm-spec && [ "$(after --mamba-track-interval)" = 1024 ] &&
   [ "$(after --hybrid-cache-checkpoints-level)" = 3 ] && has --sleep-on-idle && has --enable-strict-thinking &&
   has --enable-cache-report && [ "$(after --qsa-indexer-dtype)" = fp8_e4m3 ] && [ "$(after --mamba-ssm-dtype)" = bfloat16 ] &&
@@ -76,13 +84,7 @@ check "default: the 12.1a arch environment, the <image> hook on (GEMV hook off),
 run GEMV_FIX=1; env_has GB10_QWEN4_GEMV=1
 check "GEMV_FIX=1: the SM12x GEMV hook on" $?
 
-run STRATEGY=mtp; rc=$?
-[ "$rc" = 0 ] && [ "$(after --speculative-algorithm)" = NEXTN ] && [ "$(after --speculative-num-steps)" = 3 ] &&
-  [ "$(after --speculative-num-draft-tokens)" = 4 ] && [ "$(after --speculative-token-map)" = "$VPT" ] &&
-  ! has --speculative-draft-model-path && has --enable-linear-replayssm-spec
-check "STRATEGY=mtp: NEXTN 3/1/4 with Qwen4's 32K draft vocabulary, no draft model" $?
-
-run STRATEGY=mtp DRAFT_VOCAB=0; rc=$?
+run DRAFT_VOCAB=0; rc=$?
 [ "$rc" = 0 ] && ! has --speculative-token-map
 check "DRAFT_VOCAB=0: no token map" $?
 
@@ -100,23 +102,29 @@ run LORA="mine=$L"; rc=$?
 [ "$rc" = 0 ] && has --enable-lora && has "mine=$L" && has --lora-strict-loading && env_has GB10_QWEN4_LORA=1
 check "an adapter: --enable-lora, strict loading, the LoRA hook" $?
 
-run; ! env_has GB10_FP8_SIDE=1 && ! env_has GB10_FP8_DFLASH=1
-check "no FP8 by default" $?
-run STRATEGY=mtp FP8_SIDE=1 FP8_HEAD=1; rc=$?
+run; env_has GB10_FP8_SIDE=1 && env_has GB10_FP8_TARGET_HEAD=1 && ! env_has GB10_FP8_DFLASH=1
+check "default (NVFP4, MTP): FP8 side layers and heads" $?
+run STRATEGY=dflash2; env_has GB10_FP8_SIDE=1 && env_has GB10_FP8_DFLASH=1 && ! env_has GB10_FP8_TARGET_HEAD=1
+check "default with DFlash2: FP8 side layers and the draft, BF16 heads" $?
+run WEIGHTS=fp8 MODEL_DIR="$F"; ! env_has GB10_FP8_SIDE=1 && ! env_has GB10_FP8_TARGET_HEAD=1
+check "WEIGHTS=fp8: no FP8 hooks" $?
+run LORA="mine=$L"; ! env_has GB10_FP8_SIDE=1 && ! env_has GB10_FP8_TARGET_HEAD=1
+check "an adapter: no FP8 hooks by default" $?
+run WEIGHTS=fp8 MODEL_DIR="$F" FP8_SIDE=1 FP8_HEAD=1; rc=$?
 [ "$rc" = 0 ] && env_has GB10_FP8_SIDE=1 && env_has GB10_FP8_SIDE_PREFILL=marlin && env_has GB10_FP8_TARGET_HEAD=1 &&
   env_has GB10_FP8_DRAFT_HEAD=1 && ! env_has GB10_FP8_DFLASH=1 && grep -q "^PYTHONPATH=$ROOT/patches" "$T/env"
 check "MTP with FP8_SIDE and FP8_HEAD: the hooks' environment" $?
-run FP8_SIDE=1 FP8_DFLASH=1 FP8_SIDE_PREFILL=w8a8; rc=$?
+run STRATEGY=dflash2 FP8_SIDE=1 FP8_DFLASH=1 FP8_SIDE_PREFILL=w8a8; rc=$?
 [ "$rc" = 0 ] && env_has GB10_FP8_DFLASH=1 && env_has GB10_FP8_SIDE_PREFILL_ROWS=2048 && ! env_has GB10_FP8_TARGET_HEAD=1
 check "DFlash2 with FP8_SIDE, FP8_DFLASH, the W8A8 prefill" $?
-run FP8_HEAD=1; rc=$?
+run STRATEGY=dflash2 FP8_HEAD=1; rc=$?
 [ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "FP8_HEAD=1 is for STRATEGY=mtp" "$T/out"
 check "refuses FP8_HEAD with DFlash2" $?
 
 run STRATEGY=eagle; rc=$?
 [ "$rc" != 0 ] && [ ! -f "$T/cmd" ]
 check "refuses an unknown strategy" $?
-run DFLASH_DIR="$T/none"; rc=$?
+run STRATEGY=dflash2 DFLASH_DIR="$T/none"; rc=$?
 [ "$rc" != 0 ] && [ ! -f "$T/cmd" ] && grep -q "no checkpoint at $T/none" "$T/out"
 check "refuses DFlash2 without the draft" $?
 run LORA=justaname; rc=$?

@@ -6,8 +6,8 @@
 # SGLang release that has it, with the same knobs where they apply.
 #
 #   ./serve.sh qwen4-35b install      once: SGLang 1.0.1 into its own venv
-#   ./serve.sh qwen4-35b              NVFP4 + DFlash2, sojufx's flags
-#   STRATEGY=mtp ./serve.sh qwen4-35b
+#   ./serve.sh qwen4-35b              NVFP4 + FP8 dense layers and heads, MTP 3/1/4, sojufx's flags
+#   STRATEGY=dflash2 ./serve.sh qwen4-35b
 #   WEIGHTS=fp8 ./serve.sh qwen4-35b
 #
 # SGLang 1.0.1 (2026-12-22) lists Qwen4-35B-A3B among its new models; its cookbook
@@ -56,17 +56,18 @@ esac
 SERVED_MODEL_NAME="${SERVED_MODEL_NAME:-qwen4-35b}"
 
 # Speculative decoding:
-#   dflash2  RadixArk's DFlash2 draft, block 8, BF16 draft KV, block verification
-#            (sojufx's setup: 182 tok/s code / 79 English prose at one stream on
-#            NVFP4, sparkDash, the day-0 image). The default.
 #   mtp      the checkpoint's MTP head, NEXTN MTP_STEPS / top-1 / MTP_DRAFT_TOKENS,
 #            3/1/4 (the cookbook's; with the updated head it beat 2/1/3 on code by
-#            12% in ../sglang-qwen4/, prose level), with the draft vocabulary below
+#            12% in ../sglang-qwen4/, prose level), with the draft vocabulary below.
+#            The default (since 2026-12-24, as ../sglang-qwen4/).
+#   dflash2  RadixArk's DFlash2 draft, block 8, BF16 draft KV, block verification
+#            (sojufx's setup: 182 tok/s code / 79 English prose at one stream on
+#            NVFP4, sparkDash, the day-0 image)
 #   off      plain decode
-# ../sglang-qwen4/ measured on NVFP4 (2026-12-24, one stream): DFlash2 115-121 tok/s
-# code, 42 Russian, 55-57 English; MTP 3/1/4 93 / 61 / 63. DFlash2 for code, MTP
-# for prose.
-STRATEGY="${STRATEGY:-dflash2}"
+# ../sglang-qwen4/ measured on NVFP4 with the FP8 hooks below (2026-12-24, one stream):
+# MTP 3/1/4 128.8 tok/s code / 83.0 Russian / 87.2 English, DFlash2 134.2 / 49.0 / 68.3.
+# MTP for prose and thinking (reasoning text is prose), DFlash2 only for bare code.
+STRATEGY="${STRATEGY:-mtp}"
 MTP_STEPS="${MTP_STEPS:-3}"
 MTP_DRAFT_TOKENS="${MTP_DRAFT_TOKENS:-4}"
 DFLASH_DIR="${DFLASH_DIR:-/models/RadixArk/Qwen4-35B-A3B-Dflash2}"
@@ -111,10 +112,14 @@ GEMV_FIX="${GEMV_FIX:-0}"
 # ../sglang-qwen4/config.sh explains): FP8_SIDE=1 the GDN / attention / PLE projections and the
 # shared expert (and the MTP draft's), FP8_HEAD=1 the lm_heads (MTP only: the DFlash worker
 # reads the BF16 head), FP8_DFLASH=1 the DFlash2 draft's MLPs and o_proj, FP8_SIDE_PREFILL=w8a8
-# for prefill-sized inputs on FP8 W8A8. Lossy; off by default.
-FP8_SIDE="${FP8_SIDE:-0}"
-FP8_HEAD="${FP8_HEAD:-0}"
-FP8_DFLASH="${FP8_DFLASH:-0}"
+# for prefill-sized inputs on FP8 W8A8. Lossy, but HumanEval 93.9% with MTP, thinking off
+# (../sglang-qwen4/). auto (the default): on with WEIGHTS=nvfp4 and no adapter, each where
+# its strategy allows it; resolved below, once LORA is known. 0 or 1 to force.
+# The patch's anchors are in 1.0.1's sources too (qwen4_exp, qwen3_5's fused in_proj, FP8
+# Marlin, the draft workers); on the Spark it is measured in the Docker lane only so far.
+FP8_SIDE="${FP8_SIDE:-auto}"
+FP8_HEAD="${FP8_HEAD:-auto}"
+FP8_DFLASH="${FP8_DFLASH:-auto}"
 FP8_SIDE_PREFILL="${FP8_SIDE_PREFILL:-marlin}"
 
 # The cookbook's DGX Spark cell: FlashInfer GDN, BF16 recurrent state, FP8 QSA
@@ -149,6 +154,17 @@ LORA_TARGETS="${LORA_TARGETS:-}"
 LORA_BACKEND="${LORA_BACKEND:-csgmv}"
 LORA_STRICT="${LORA_STRICT:-1}"
 LORA_PATHS=()     # filled by model_env
+
+# FP8_* auto (above): fp8 / bf16 weights and adapters with these hooks are not measured.
+fp8_auto=0
+if [ "$WEIGHTS" = nvfp4 ]; then case "$LORA" in ''|0) fp8_auto=1 ;; esac; fi
+if [ "$FP8_SIDE" = auto ]; then FP8_SIDE=$fp8_auto; fi
+if [ "$FP8_HEAD" = auto ]; then
+  if [ "$STRATEGY" = mtp ]; then FP8_HEAD=$fp8_auto; else FP8_HEAD=0; fi
+fi
+if [ "$FP8_DFLASH" = auto ]; then
+  if [ "$STRATEGY" = dflash2 ]; then FP8_DFLASH=$fp8_auto; else FP8_DFLASH=0; fi
+fi
 VOCAB_PT=""       # written by model_env
 
 EXTRA_ARGS="${EXTRA_ARGS:-}"

@@ -5,8 +5,8 @@
 # Spark recipe as knobs (config.sh):
 #
 #   ./pull.sh                          once: the container, pinned by image.lock
-#   ./serve.sh                         FP8, MTP (NEXTN 3/1/4)
-#   WEIGHTS=nvfp4 ./serve.sh           RadixArk's NVFP4 (PLE in GPU memory)
+#   ./serve.sh                         RadixArk's NVFP4 + FP8 dense layers and heads, MTP (NEXTN 3/1/4)
+#   WEIGHTS=fp8 ./serve.sh             Qwen's FP8 checkpoint (PLE in unified memory)
 #   STRATEGY=dflash2 ./serve.sh        RadixArk's DFlash2 draft
 #   DRAFT_VOCAB=0 ./serve.sh           the MTP draft without the short vocabulary (default: ru)
 #   ABLATE=1 ./serve.sh                abliterated (Heretic's edit basis, applied as the weights load)
@@ -40,6 +40,11 @@ esac
 
 # FP8 weight-only (config.sh, FP8_*): environment for ../patches/sitecustomize.py's hooks.
 fp8_env=()
+fp8_auto=0
+[ "$WEIGHTS" = nvfp4 ] && [ -z "$LORA" ] && fp8_auto=1
+[ "$FP8_SIDE" = auto ] && FP8_SIDE=$fp8_auto
+[ "$FP8_HEAD" = auto ] && FP8_HEAD=$([ "$STRATEGY" = mtp ] && echo "$fp8_auto" || echo 0)
+[ "$FP8_DFLASH" = auto ] && FP8_DFLASH=$([ "$STRATEGY" = dflash2 ] && echo "$fp8_auto" || echo 0)
 for v in FP8_SIDE FP8_HEAD FP8_DFLASH; do
   case "${!v}" in 0|1) ;; *) echo "$v must be 0 or 1, not '${!v}'" >&2; exit 2 ;; esac
 done
@@ -211,7 +216,7 @@ case "$ABLATE" in
 esac
 if [ -n "$ablate_file" ]; then
   [ -f "$ablate_file" ] || { echo "ABLATE: no edit basis at $ablate_file (download: see ABLATE in $Q4_ROOT/config.sh)" >&2; exit 1; }
-  [ "$WEIGHTS" = nvfp4 ] && { echo "ABLATE: not with WEIGHTS=nvfp4 (4-bit experts); fp8 or bf16" >&2; exit 2; }
+  [ "$WEIGHTS" = nvfp4 ] && { echo "ABLATE: not with WEIGHTS=nvfp4 (4-bit experts, the default); WEIGHTS=fp8 or bf16" >&2; exit 2; }
   [[ "$ABLATE_ALPHA" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "ABLATE_ALPHA must be a number, not '$ABLATE_ALPHA'" >&2; exit 2; }
   ablate_file="$(cd "$(dirname "$ablate_file")" && pwd)/$(basename "$ablate_file")"
   docker_args+=(-v "$(dirname "$ablate_file"):$(dirname "$ablate_file"):ro"
