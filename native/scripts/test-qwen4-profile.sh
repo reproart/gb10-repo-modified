@@ -83,10 +83,16 @@ check "default: sojufx's flags, the cookbook's QSA / GDN settings, images, qwen4
 env_has TORCH_CUDA_ARCH_LIST=12.1a && env_has CUTE_DSL_ARCH=sm_121a && env_has GB10_QWEN_IMAGE_ALIAS=1 && ! env_has GB10_QWEN4_GEMV=1 &&
   ! env_has GB10_QWEN4_LORA=1 && grep -q "^PYTHONPATH=$ROOT/patches" "$T/env"
 check "default: the 12.1a arch environment, the <image> hook on (GEMV hook off), patches/ on PYTHONPATH" $?
-run; ! has --moe-runner-backend
-check "no --moe-runner-backend by default" $?
-run MOE_BACKEND=flashinfer_cutlass; [ "$(after --moe-runner-backend)" = flashinfer_cutlass ]
-check "MOE_BACKEND=flashinfer_cutlass" $?
+run; [ "$(after --moe-runner-backend)" = flashinfer_cutlass ]
+check "default (NVFP4): --moe-runner-backend flashinfer_cutlass" $?
+run WEIGHTS=fp8 MODEL_DIR="$F"; ! has --moe-runner-backend
+check "WEIGHTS=fp8: SGLang's MoE backend" $?
+run MOE_BACKEND=; ! has --moe-runner-backend
+check "MOE_BACKEND= : SGLang's MoE backend" $?
+run MOE_BACKEND=triton; [ "$(after --moe-runner-backend)" = triton ]
+check "MOE_BACKEND=triton" $?
+run LORA="mine=$L"; ! has --moe-runner-backend
+check "an adapter: SGLang's MoE backend" $?
 run GEMV_FIX=1; env_has GB10_QWEN4_GEMV=1
 check "GEMV_FIX=1: the SM12x GEMV hook on" $?
 
@@ -121,7 +127,7 @@ check "WEIGHTS=fp8: no FP8 hooks" $?
 run LORA="mine=$L"; ! env_has GB10_FP8_SIDE=1 && ! env_has GB10_FP8_TARGET_HEAD=1
 check "an adapter: no FP8 hooks by default" $?
 run WEIGHTS=fp8 MODEL_DIR="$F" FP8_SIDE=1 FP8_HEAD=1; rc=$?
-[ "$rc" = 0 ] && env_has GB10_FP8_SIDE=1 && env_has GB10_FP8_SIDE_PREFILL=marlin && env_has GB10_FP8_TARGET_HEAD=1 &&
+[ "$rc" = 0 ] && env_has GB10_FP8_SIDE=1 && env_has GB10_FP8_SIDE_PREFILL=w8a8 && env_has GB10_FP8_TARGET_HEAD=1 &&
   env_has GB10_FP8_DRAFT_HEAD=1 && ! env_has GB10_FP8_DFLASH=1 && grep -q "^PYTHONPATH=$ROOT/patches" "$T/env"
 check "MTP with FP8_SIDE and FP8_HEAD: the hooks' environment" $?
 run STRATEGY=dflash2 FP8_SIDE=1 FP8_DFLASH=1 FP8_SIDE_PREFILL=w8a8; rc=$?
