@@ -503,8 +503,11 @@ Measured 2026-12-24 (NVFP4, one stream, thinking off, `perf.py`), against the sa
   BF16) is FP8 too, and its draft layer's projections.
 - **MTP + FP8 is now the best all-round setting:** 83 tok/s Russian and 87 English (the fastest
   prose on this box), and code within 4% of DFlash2 + FP8.
-- **Quality is not measured yet:** HumanEval with and without FP8 is next, before FP8 becomes a
-  default.
+- **HumanEval, MTP + FP8, thinking off: 93.9% (154/164)**, 8 wrong answers and 2 runtime errors
+  (/9, /55, /91, /101, /118, /120, /129, /130, /132, /145), ~200 tokens a problem, 127 s at 4
+  streams (260 tok/s aggregate). That is the 27B's level with thinking off (93.9% Docker, 95.1%
+  native, `results/RESULTS.md`). The same run without FP8 is still to do, to show what FP8
+  itself costs (expected: within a problem or two).
 
 The native profile has the same knob as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
 `../models/qwen4-35b.sh`), off as well; and the same `FP8_*` knobs.
@@ -513,7 +516,7 @@ The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
 
 ## Unknowns
 
-- BF16 weights and HumanEval on this box (FP8 and NVFP4 speed measured).
+- BF16 weights; HumanEval without FP8 (with FP8 + MTP: 93.9%, above).
 - LoRA with the DFlash2 draft (MTP works, above).
 - Whether a DFlash2 draft trained on Russian answers (SpecForge, from Qwen4's
   own outputs) closes the prose gap: RadixArk's accepts 1.6 on Russian, 5.1
