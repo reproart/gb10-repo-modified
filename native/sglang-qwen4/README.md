@@ -396,7 +396,15 @@ cache and compacted memory (118 GiB free, 87-93 GiB in 2 MiB+ blocks):
   shape (`MAX_RUNNING=4 CUDA_GRAPH_BS=4 CONTEXT_LENGTH=262144 CHUNKED_PREFILL=8192`, no
   `--enable-multimodal`, no `--enable-metrics`, no `--prefill-decode-interval`) and the benchmark
   (sparkDash, 400 tokens, their prompts). Running this directory with their shape separates the
-  two; `../bench/profile_decode.py` shows where a DFlash2 round's ~45 ms go.
+  two; `../bench/profile_decode.py` shows where a DFlash2 round's ~45 ms go:
+
+```bash
+WEIGHTS=nvfp4 STRATEGY=dflash2 MAX_RUNNING=4 CUDA_GRAPH_BS=4 CONTEXT_LENGTH=262144 \
+  CHUNKED_PREFILL=8192 MULTIMODAL=0 PREFILL_DECODE_INTERVAL=0 ./serve.sh    # sojufx's server shape
+python3 ../bench/perf.py --only decode decode-ru decode-en
+WEIGHTS=nvfp4 STRATEGY=dflash2 PROFILE=1 ./serve.sh                        # the profiler on
+python3 ../bench/profile_decode.py
+```
 
 The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
 
