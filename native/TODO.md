@@ -51,8 +51,9 @@ Decides it: `perf.py`, `needle.py`, HumanEval thinking on, against the SGLang de
 
 ## Qwen4: smaller items
 - HumanEval without the FP8 hooks (`FP8_SIDE=0 FP8_HEAD=0 ./serve.sh`): what FP8 costs.
-- `FP8_SIDE_PREFILL=w8a8` on Qwen4: `longctx.py --ctx 100000` against marlin, `needle.py`
-  (part of FP4-Local's prefill lead may be the FP8 tensor cores on prefill).
+- Where Qwen4's prefill goes (`PROFILE=1`, `profile_decode.py --prefill 32768`): W8A8 for the
+  dense layers gave only +2-3% (100K in 26.7 s, ~3,780 tok/s), so the rest is MoE, GDN,
+  attention or PLE; then `CHUNKED_PREFILL=16384` against SGLang's 8192.
 - The native profile (`models/qwen4-35b.sh`) with the FP8 hooks / FP8 KV on the Spark.
 - A short-vocabulary DFlash2 draft head (lossless, ~+8% on code); FP8 hyper-connection mix
   (the module moved: `kernels/ops/gemm/hc_mix.py`).
