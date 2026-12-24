@@ -92,7 +92,9 @@ def _model():
         ids = [m["id"] for m in json.loads(_get(f"{BASE_URL}/models"))["data"]]
     except Exception as e:  # noqa: BLE001 - report the actual cause
         raise SystemExit(f"cannot read {BASE_URL}/models ({e}); is the server up, "
-                         f"is GB10_API_KEY right? Or set GB10_MODEL explicitly.") from None
+                         f"is GB10_API_KEY right? Or set GB10_MODEL explicitly. A standalone "
+                         f"server (native/*/serve.sh) listens on :8888: "
+                         f"GB10_BASE_URL=http://127.0.0.1:8888/v1") from None
     if not ids:
         raise SystemExit(f"{BASE_URL}/models lists no models; set GB10_MODEL explicitly.")
     return "default" if "default" in ids else ids[0]
