@@ -1030,7 +1030,9 @@ Flash-Next's draft lists, `ru` by default. Measured (FP8, MTP + `ru` list,
 one stream): 65.4 tok/s code, 46.7 Russian prose, 48.7 English prose; the
 list alone is +20-26%. sojufx's flags are knobs there now (on by default), and
 the pins moved to Qwen's updated MTP head. NVFP4 (2026-12-24): DFlash2 120.6
-tok/s code, MTP 60.5 Russian / 64.2 English (+28-42% on FP8). The same model natively on SGLang 1.0.1: `models/qwen4-35b.sh`. `train/` holds the LoRA training probe for it
+tok/s code, MTP 60.5 Russian / 64.2 English (+28-42% on FP8). With the BF16 dense layers
+and heads in FP8 at load (`FP8_SIDE`, `FP8_HEAD`): MTP 128.8 code / 83.0 Russian / 87.2
+English, DFlash2 134.2 code; quality check pending. The same model natively on SGLang 1.0.1: `models/qwen4-35b.sh`. `train/` holds the LoRA training probe for it
 (`train/probe.sh`: transformers 5.26 on the FP8 checkpoint, PEFT on attention
 and GDN, memory and speed per sequence length).
 
