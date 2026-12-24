@@ -437,6 +437,30 @@ benchmark (sparkDash, 400 tokens, their prompts) and whatever the profile shows.
 - **sojufx's 182 tok/s** comes from the same image and kernels, so the same ~45 ms round: the gap
   is in the benchmark (more drafted tokens accepted on their prompts), not the server.
 
+**Why the GDN projection is slow, read in the source (day-0 `b69214f` and 1.0.1 alike).** SGLang has
+a Triton GEMV for SM120 / SM121 (`kernels/ops/gemm/sm12x_bf16_gemv.py`: up to 32 rows, from 2048
+columns; its note: ~240 GB/s on GB10 at one row against ~175 for cuBLAS). `UnquantizedLinearMethod.apply`
+uses it, which is the `_gemv_kernel` of the profile (71 us a call, ~236 GB/s on the output
+projections). But the GDN layers fuse `in_proj_qkvz` and `in_proj_ba` into one [12352 x 2048] weight
+and call `bf16_gemm_dispatch` with it (`models/qwen3_5.py`, `_forward_input_proj`), and that dispatch
+has no SM12x branch: cuBLAS, the sm80 WMMA kernel, ~106 GB/s.
+
+**`GEMV_FIX=1`** (the default since, `patches/sglang_sm12x_gemv_dispatch.py`) adds the SM12x branch to
+the dispatch, with the check `apply()` uses. Same weights, so lossless (the last bit can differ, as
+between cuBLAS kernels); prefill-sized inputs keep cuBLAS. Expected from the profile: 50.6 MB at
+~236 GB/s is ~215 us instead of 475, ~7.8 ms off a 45.7 ms round, about +20%. To measure:
+
+```bash
+WEIGHTS=nvfp4 STRATEGY=dflash2 ./serve.sh                  # the patch is in the boot log: "patch sglang_sm12x_gemv_dispatch.py: patched"
+python3 ../bench/perf.py --only decode decode-ru decode-en
+WEIGHTS=nvfp4 STRATEGY=dflash2 GEMV_FIX=0 ./serve.sh       # without, for the A/B (or the rows above)
+WEIGHTS=nvfp4 ./serve.sh                                    # MTP 3/1/4 with it
+WEIGHTS=nvfp4 STRATEGY=dflash2 PROFILE=1 ./serve.sh && python3 ../bench/profile_decode.py
+```
+
+The native profile does the same as an import hook (`../patches/gb10_qwen4.py`, `GEMV_FIX` in
+`../models/qwen4-35b.sh`).
+
 The same model on stock SGLang 1.0.1, without Docker: `../models/qwen4-35b.sh`.
 
 ## Unknowns

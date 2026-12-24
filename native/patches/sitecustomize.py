@@ -108,3 +108,9 @@ if os.environ.get("GB10_QWEN_IMAGE_ALIAS") == "1":
     import gb10_qwen4
 
     gb10_ple_mmap.install_import_hook(gb10_qwen4.IMAGE_MODULE, gb10_qwen4.apply_image_alias)
+
+if os.environ.get("GB10_QWEN4_GEMV") == "1":
+    import gb10_ple_mmap
+    import gb10_qwen4
+
+    gb10_ple_mmap.install_import_hook(gb10_qwen4.GEMV_MODULE, gb10_qwen4.apply_gemv_dispatch)

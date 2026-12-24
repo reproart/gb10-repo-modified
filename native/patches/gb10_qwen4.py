@@ -22,6 +22,10 @@ with HTTP 400 (sojufx's Qwen4 recipe, scripts/sglang_image_fix.py, Apache-2.0).
 After each processor is built, the alternative is dropped from its image regex.
 Real images arrive as Qwen's vision tokens, unaffected; /generate requests that
 use the "<image>" sentinel stop working. Written against SGLang 1.0.1.
+
+GB10_QWEN4_GEMV=1, on sglang.srt.layers.quantization.unquant: few-row BF16 GEMMs that go
+through SGLang's bf16_gemm_dispatch (Qwen4's fused GDN input projection) run on SGLang's
+SM12x Triton GEMV instead of cuBLAS; see apply_gemv_dispatch.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ logger = logging.getLogger("sglang.srt.models.gb10_qwen4")
 
 LORA_MODULE = "sglang.srt.models.qwen4_exp"
 IMAGE_MODULE = "sglang.srt.multimodal.processors.qwen_vl"
+GEMV_MODULE = "sglang.srt.layers.quantization.unquant"
 LORA_CLASS = "Qwen4ExpForConditionalGeneration"
 IMAGE_CLASS = "QwenVLImageProcessor"
 ALIAS = "|<image>"
@@ -89,4 +94,35 @@ def apply_image_alias(module) -> bool:
     setattr(__init__, MARK, True)
     __init__.__wrapped__ = orig
     cls.__init__ = __init__
+    return True
+
+
+def apply_gemv_dispatch(module) -> bool:
+    """GB10_QWEN4_GEMV=1, on sglang.srt.layers.quantization.unquant: few-row GEMMs that go
+    through _bf16_gemm_dispatch_impl run on SGLang's SM12x Triton GEMV (the one
+    UnquantizedLinearMethod.apply already uses) instead of cuBLAS. Qwen4's GDN layers run
+    their fused input projection [12352 x 2048] through that dispatch; on GB10 cuBLAS took
+    it at ~106 GB/s (an sm80 WMMA kernel), ~15 ms of a 45.7 ms DFlash2 round, while the
+    GEMV reads the other layers at ~236 GB/s. Same weights; the last bit can differ, as
+    between cuBLAS kernels. The Docker lane makes the same change by editing the file
+    (../sglang-qwen4/patches/sglang_sm12x_gemv_dispatch.py)."""
+    orig = getattr(module, "_bf16_gemm_dispatch_impl", None)
+    eligible = getattr(module, "_sm12x_bf16_gemv_eligible", None)
+    if orig is None or eligible is None:
+        logger.warning("GB10_QWEN4_GEMV: no _bf16_gemm_dispatch_impl / _sm12x_bf16_gemv_eligible in %s; "
+                       "left as it is", module.__name__)
+        return False
+    if getattr(orig, MARK, False):
+        return False
+
+    def _bf16_gemm_dispatch_impl(x, weight, bias, addend=None):
+        if module._sm12x_bf16_gemv_eligible(x, weight, bias):
+            out = module._sm12x_bf16_gemv(x, weight, bias)
+            return out if addend is None else out.add_(addend)
+        return orig(x, weight, bias, addend)
+
+    setattr(_bf16_gemm_dispatch_impl, MARK, True)
+    _bf16_gemm_dispatch_impl.__wrapped__ = orig
+    module._bf16_gemm_dispatch_impl = _bf16_gemm_dispatch_impl
+    logger.info("GB10_QWEN4_GEMV: few-row BF16 GEMM dispatch goes to the SM12x GEMV where it applies")
     return True

@@ -204,6 +204,7 @@ patches=()
 [ "${#lora_paths[@]}" -gt 0 ] && [ "$LORA_PATCH" = 1 ] && patches+=(sglang_qwen4_lora.py)
 [ -n "$ablate_file" ] && patches+=(sglang_qwen4_ablate_hook.py)
 [ "$IMAGE_FIX" = 1 ] && [ "$MULTIMODAL" = 1 ] && patches+=(sglang_qwen_image_alias.py)
+[ "$GEMV_FIX" = 1 ] && patches+=(sglang_sm12x_gemv_dispatch.py)
 [ "${#patches[@]}" -gt 0 ] && docker_args+=(-v "$Q4_ROOT/patches:/gb10-patches:ro" -e "GB10_PATCHES=${patches[*]}")
 [ -n "$vocab_file" ] && docker_args+=(-v "$(dirname "$vocab_file"):$(dirname "$vocab_file"):ro" -e "GB10_DRAFT_VOCAB=$vocab_file")
 if [ "$PROFILE" = 1 ]; then
@@ -286,7 +287,8 @@ echo "serve   $spec, mem $MEM_FRACTION, ctx ${CONTEXT_LENGTH:-model default}, ru
   "images/video $([ "$MULTIMODAL" = 1 ] && echo on || echo off)"
 echo "flags   replayssm $([ "$REPLAYSSM" = 1 ] && [ "$STRATEGY" != off ] && echo on || echo off)," \
   "GDN checkpoints every ${MAMBA_TRACK:-SGLang default} (level ${CACHE_LEVEL:-SGLang default})," \
-  "sleep-on-idle $SLEEP_ON_IDLE, strict thinking $STRICT_THINKING, arch env $ARCH_ENV, <image> fix $([ "$IMAGE_FIX" = 1 ] && [ "$MULTIMODAL" = 1 ] && echo on || echo off)"
+  "sleep-on-idle $SLEEP_ON_IDLE, strict thinking $STRICT_THINKING, arch env $ARCH_ENV, <image> fix $([ "$IMAGE_FIX" = 1 ] && [ "$MULTIMODAL" = 1 ] && echo on || echo off)," \
+  "SM12x GEMV dispatch $GEMV_FIX"
 echo "listen  http://$HOST:$PORT/v1 as \"$SERVED_MODEL_NAME\""
 for p in "${lora_paths[@]}"; do echo "lora    \"$SERVED_MODEL_NAME:${p%%=*}\" <- ${p#*=}"; done
 [ -n "$ablate_file" ] && echo "ablate  $ablate_file, alpha $ABLATE_ALPHA (log: GB10_ABLATE ... edited N attention writers, M routed experts)"
