@@ -128,6 +128,21 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
 - No draft and no adapter for throughput, as for Qwen4: the answers do not depend on either.
 - `test_regenerate_stub.py`: both targets, vLLM's field, the effort mix, a rerun.
 
+- **The draft, converted** (`specforge/convert_draft.py --muse`, checked here on CPU with SpecForge
+  `daeb05c5` on Meta's file, sha256 `afc273ea…`): `specforge/muse-glimmer-dflash2.yaml` is the
+  same DFlash2DraftModel at Muse's width (hidden 6656, 32 / 8 heads, MLP 19,968, block 16, mask
+  201818, target layers 1 / 13 / 25 / 37 / 49, `is_causal: false`). The 36 NVFP4 W4A16 linears
+  are dequantized to BF16 (2,772M parameters, 5.5 GB); SpecForge's exporter gives all 81 tensors
+  back bit for bit, and the config's shape fields equal Meta's (the export writes the rest of
+  `dflash_config` with defaults SGLang assumes anyway: `mask_token` `<|MASK|>`, no
+  `num_target_layers`). The conversion now holds one copy of the weights (built on the meta
+  device, compared by hash): under 15 GB.
+- **The target, through a view** (`specforge/target_view.py`): SpecForge refuses a target head with
+  `final_logit_softcapping` (Muse caps at 20). Safe to drop for this draft: the served draft does
+  not cap (SGLang reads the cap from the draft's own config, and Meta's has none), the DFlash loss
+  is cross-entropy on the data's tokens, and the teacher head is used for metrics only. The view
+  is a directory of symlinks to the target with that one field removed from `config.json`.
+
 ## Step 2: SpecForge on the Spark (`specforge/`)
 
 Everything runs in the serving image, one container at a time, through

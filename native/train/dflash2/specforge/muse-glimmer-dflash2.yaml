@@ -1,0 +1,92 @@
+# meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant (revision 29586efd, Apache-2.0), Meta's
+# DFlash-2 draft for Muse Glimmer 1.5, as a SpecForge canonical draft: the same
+# DFlash2DraftModel as RadixArk's Qwen4 draft (qwen4-35b-a3b-dflash2.yaml) at Muse's width
+# (hidden 6656; 32 query / 8 KV heads of 128, q/k norms; MLP 19,968), block 16, mask
+# token 201818, reading the target's layers 1, 13, 25, 37 and 49 (HF layer-output ids, as
+# Meta's config.json has them; SGLang 1.0.1 maps them to the layer inputs it captures,
+# spec_aux_hidden_state.py). Its config.json has no final_logit_softcapping, so the served
+# draft's logits are not capped (dflash.py reads the draft's own config; the target caps at
+# 20): null here too. The checkpoint is NVFP4 W4A16: convert_draft.py dequantizes the 36
+# linears to BF16 and checks the round trip against those BF16 weights.
+schema_version: 1
+model_type: specforge_draft
+architectures:
+- DFlash2DraftModel
+extensions: []
+hidden_size: 6656
+vocab_size: 202048
+draft_vocab_size: 202048
+max_position_embeddings: 1048576
+initializer_range: 0.02
+tie_word_embeddings: false
+attention_configs:
+  sliding_attention:
+    type: gqa
+    rope_parameters: null
+    num_attention_heads: 32
+    num_key_value_heads: 8
+    head_dim: 128
+    qk_norm: true
+    qk_norm_position: before_rope
+    qk_norm_scope: head
+    qk_norm_config: null
+    attention_bias: false
+    output_gate: false
+    is_causal: false  # Meta's config.json: is_causal false (SpecForge's 27B preset too)
+    sliding_window: 2048
+    attention_dropout: 0.0
+mlp_configs:
+  default:
+    type: dense
+    intermediate_size: 19968
+    hidden_act: silu
+conv_configs:
+  default:
+    type: grouped_causal
+    kernel_size: 2
+    group_size: 16
+layer_configs:
+  sliding_attention:
+    attention: sliding_attention
+    mlp: default
+    sublayer_conv: default
+layer_types:
+- sliding_attention
+- sliding_attention
+- sliding_attention
+- sliding_attention
+- sliding_attention
+num_hidden_layers: 5
+norm_config:
+  type: rms
+  has_weight: true
+  eps: 1.0e-05
+  weight_offset: 0
+residual_config:
+  type: standard
+rope_parameters:
+  rope_type: default
+  interleaved: false
+  rope_theta: 500000.0
+  partial_rotary_factor: 1.0
+spec_config:
+  block:
+    block_size: 16
+  target_features:
+    hidden_size: 6656
+    mask_token_id: 201818
+    target_layer_ids:
+    - 1
+    - 13
+    - 25
+    - 37
+    - 49
+  selector_rank: 256
+  selector_top_k: 16
+  output_multiplier: 1.0
+  final_logit_softcapping: null
+target_bindings:
+- embed_tokens
+- lm_head
+target_logit_transform:
+  type: none
