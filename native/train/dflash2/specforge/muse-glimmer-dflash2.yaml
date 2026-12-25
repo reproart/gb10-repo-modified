@@ -2,9 +2,17 @@
 # DFlash-2 draft for Muse Glimmer 1.5, as a SpecForge canonical draft: the same
 # DFlash2DraftModel as RadixArk's Qwen4 draft (qwen4-35b-a3b-dflash2.yaml) at Muse's width
 # (hidden 6656; 32 query / 8 KV heads of 128, q/k norms; MLP 19,968), block 16, mask
-# token 201818, reading the target's layers 1, 13, 25, 37 and 49 (HF layer-output ids, as
-# Meta's config.json has them; SGLang 1.0.1 maps them to the layer inputs it captures,
-# spec_aux_hidden_state.py). Its config.json has no final_logit_softcapping, so the served
+# token 201818, reading the outputs of the target's layers 1, 13, 25, 37 and 49.
+#
+# Layer numbering, which matters: Meta's config.json stores those as HF layer-output ids
+# [1, 13, 25, 37, 49]. SGLang's Muse captures a layer's INPUT (muse_glimmer.py appends the
+# hidden state before calling layer i), and when it serves this draft it adds 1
+# (spec_aux_hidden_state.py, _map_muse_target_layer_ids). A capture server has no draft, so
+# no such mapping, and SpecForge asks it for exactly the ids below and checks it got them.
+# So here the ids are SGLang's capture ids, [2, 14, 26, 38, 50]: the same five tensors.
+# Meta's ids would capture the inputs of layers 1, 13, ... (the outputs of 0, 12, ...): a
+# draft trained one layer off. muse_export.py writes Meta's numbering back for serving.
+# Its config.json has no final_logit_softcapping, so the served
 # draft's logits are not capped (dflash.py reads the draft's own config; the target caps at
 # 20): null here too. The checkpoint is NVFP4 W4A16: convert_draft.py dequantizes the 36
 # linears to BF16 and checks the round trip against those BF16 weights.
@@ -75,12 +83,12 @@ spec_config:
   target_features:
     hidden_size: 6656
     mask_token_id: 201818
-    target_layer_ids:
-    - 1
-    - 13
-    - 25
-    - 37
-    - 49
+    target_layer_ids:   # SGLang capture ids (layer inputs) = HF layer outputs 1, 13, 25, 37, 49
+    - 2
+    - 14
+    - 26
+    - 38
+    - 50
   selector_rank: 256
   selector_top_k: 16
   output_multiplier: 1.0

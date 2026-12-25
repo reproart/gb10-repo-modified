@@ -1,0 +1,99 @@
+# Fine-tune Meta's DFlash-2 draft for Muse Glimmer 1.5 on the target's own answers
+# (Russian-heavy, reasoning at high), on one DGX Spark, natively (sf-muse.sh): one SGLang 1.0.1
+# capture server (Muse NVFP4, prefill only, layer inputs 2/14/26/38/50 into the store) and one
+# trainer rank, the hidden states passing through a local Mooncake store over TCP. sf-muse.sh
+# fills in the paths (model.target_model_path: a view of the BF16 base, whose head and embedding
+# SpecForge binds; draft, initialization, data, output_dir, control dirs).
+#
+# The same recipe as qwen4-dflash2-ru.yaml, scaled to a 2.77B draft (7x RadixArk's for Qwen4):
+# - 16 sequences a step (Qwen4: 32), the store and the trainer share 128 GB with the capture
+#   server;
+# - gradients in BF16 (training.gradient_dtype): no fp32 gradient buffers for 2.77B parameters;
+# - learning rate 2e-4: Qwen4's first fine-tune at 1e-4 moved little (README, ru1: "3e-4 and
+#   two passes" next);
+# - ~80 KB a captured token (6 x 6656 BF16: five taps and the last hidden state), ~140 MB at
+#   ~1,800 tokens; 32 in flight is ~4.5 GB of the store.
+
+run_id: muse-dflash2-ru
+
+model:
+  target_model_path: muse-target-view                    # sf-muse.sh: target_view.py of MODEL_BF16_DIR
+  target_backend: sglang
+  trust_remote_code: false
+  embedding_key: model.language_model.embed_tokens.weight
+  lm_head_key: lm_head.weight
+  torch_dtype: bfloat16
+
+draft: muse-glimmer-dflash2.yaml                         # sf-muse.sh: absolute path
+
+initialization:
+  checkpoint: muse-canonical                             # sf-muse.sh: convert_draft.py --muse's output
+
+data:
+  prompts_path: train-tokens-muse.jsonl                  # sf-muse.sh: prepare.py's output (pre-tokenized)
+  max_length: 4096
+  dataloader_num_workers: 2
+  cache_dir: cache
+
+training:
+  loss:
+    execution:
+      chunk_size: 128
+    terms:
+      selector:
+        coefficient: 1.0
+  weighting:
+    kind: exponential
+    gamma: 7.0
+  num_epochs: 1
+  tp_size: 1
+  # one rank, 1 x 16 = 16 sequences per optimizer step
+  batch_size: 1
+  accumulation_steps: 16
+  gradient_dtype: bfloat16
+  learning_rate: 0.0002
+  lr_scheduler: wsd
+  lr_scheduler_options:
+    decay_ratio: 0.2
+    decay_style: cosine
+  warmup_ratio: 0.03
+  max_grad_norm: 1.0
+  attention_backend: flex_attention
+  objective_options:
+    num_anchors: 512
+    selector_stop_gradient: false
+  save_interval: 50
+  log_interval: 1
+  dist_timeout: 30
+  seed: 42
+  prompt_seed: 42
+
+tracking:
+  report_to: tensorboard     # in RUN_DIR/runs; ./sf.sh metrics prints them (SpecForge prints none)
+
+runtime:
+  producer_lease: 4
+  producer_concurrency: 4
+  # captured sequences ahead of the trainer (header); the low mark must cover one
+  # optimizer step's sequences (16)
+  in_flight_high_watermark: 32
+  in_flight_low_watermark: 16
+
+output_dir: outputs                                      # sf-muse.sh: TRAIN_CACHE/dflash2/runs/RUN
+
+deployment:
+  mode: disaggregated
+  trainer:
+    nnodes: 1
+    nproc_per_node: 1
+  disaggregated:
+    control_dir: outputs/control                         # sf-muse.sh: per run
+    consumer_state_dir: outputs/consumer-state           # sf-muse.sh: per run
+    backend: mooncake
+    server_urls:
+      - http://127.0.0.1:30500
+    mooncake_metadata_server: http://127.0.0.1:35880/metadata
+    mooncake_master_server_addr: 127.0.0.1:35551
+    mooncake_protocol: tcp
+    client_buffer_size: 1073741824
+    receive_pool_bytes: 2147483648     # pinned receive buffers; the default 8 GiB is a lot of a 128 GB box
