@@ -52,6 +52,8 @@ MUSE_MUST_MATCH = ["architectures", "hidden_size", "intermediate_size", "num_hid
                    "num_key_value_heads", "head_dim", "rms_norm_eps", "vocab_size", "hidden_act",
                    "attention_bias", "is_causal", "sliding_window", "dflash_config"]
 E2M1 = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0]
+# SGLang captures Muse's layer inputs; Meta's draft config numbers HF layer outputs
+MUSE_LAYER_SHIFT = 1
 
 
 def dequant_nvfp4(packed, scale, scale2):
@@ -182,6 +184,10 @@ def main():
         # "<|MASK|>", which SGLang assumes when it is absent, as in Meta's file; num_target_layers,
         # used by SGLang only to warn): Meta's keys must keep their values
         meta_dc, new_dc = src_config.get("dflash_config") or {}, dict(new_config.get("dflash_config") or {})
+        # the preset numbers the layers as SGLang captures them (inputs), Meta as HF outputs: +1
+        # (muse-glimmer-dflash2.yaml explains; muse_export.py writes Meta's numbering back)
+        meta_dc = dict(meta_dc, target_layer_ids=[i + MUSE_LAYER_SHIFT for i in meta_dc.get("target_layer_ids", [])])
+        src_config = dict(src_config, dflash_config=meta_dc)
         extra = {k: new_dc.pop(k) for k in list(new_dc) if k not in meta_dc}
         new_config = dict(new_config, dflash_config=new_dc)
         print(f"        dflash_config fields the export adds (defaults): {extra}")

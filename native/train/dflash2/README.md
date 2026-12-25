@@ -143,6 +143,43 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
   is cross-entropy on the data's tokens, and the teacher head is used for metrics only. The view
   is a directory of symlinks to the target with that one field removed from `config.json`.
 
+- **Training, natively on SGLang 1.0.1** (`specforge/sf-muse.sh`; Muse is not in the qwen4 image,
+  and 1.0.1 serves Muse, maps its DFlash-2 layers and has the capture plugin's hooks). Its venv is
+  the one `../../models/qwen4-35b.sh` installs; SpecForge, the plugin and Mooncake go on top.
+
+  ```bash
+  cd native/train/dflash2/specforge
+  ./sf-muse.sh setup                     # once
+  ./sf-muse.sh view                      # the BF16 base, viewed without the logit cap
+  ./sf-muse.sh convert                   # Meta's draft -> muse-canonical, checked
+  ./sf-muse.sh prepare --check 3         # regen-muse.jsonl -> train-tokens-muse.jsonl
+  RUN=smoke ./sf-muse.sh train data.max_prompts=32 training.save_interval=1   # a smoke run, the box free
+  ./sf-muse.sh train                     # the run
+  ./sf-muse.sh export ~/.cache/gb10-train/dflash2/runs/RUN/<checkpoint> ~/.cache/gb10-train/dflash2/draft-muse-RUN
+  ```
+
+  Four things found on the way, each now handled:
+  - **Layer numbering.** SGLang's Muse captures a layer's input; Meta's config numbers layer outputs
+    (1 13 25 37 49), and SGLang adds 1 only when it serves the draft. A capture server has no draft,
+    so the preset holds the capture ids 2 14 26 38 50 (SpecForge asks for exactly those and checks
+    them; Meta's ids would have trained the draft one layer off), and `muse_export.py` writes Meta's
+    numbering back for serving (checked: the exported config's shape fields and `dflash_config`
+    equal Meta's).
+  - **The head and embedding are NVFP4** in Muse's checkpoint, and SpecForge binds unquantized ones
+    only: its target is the BF16 base (`../../vllm-muse-glimmer/train/dequant.sh`), while the
+    capture server runs the NVFP4 checkpoint (the numbers Muse is served with).
+  - **Muse caps its logits at 20**, which SpecForge refuses for a bound head: `target_view.py`.
+  - **Tokens** (`prepare.py --target muse`, checked with Muse's own tokenizer and template on
+    transformers 5.19 and 5.27): the effort's "Reasoning strength: N." in the system turn, the loss
+    from after "<|start|>assistant" through "<|eot|>", no end token the model never wrote when cut.
+  - Config `muse-dflash2-ru.yaml`: 16 sequences a step, BF16 gradients, learning rate 2e-4;
+    SpecForge's `--plan` accepts it and asks the server for layers [2, 14, 26, 38, 50].
+    `test-sf-muse.sh`: 10 checks of the commands against stand-ins.
+
+  Not run on the Spark yet: the venv over SGLang 1.0.1, SGLang 1.0.1 serving Muse NVFP4 on GB10,
+  the plugin on 1.0.1, memory with the capture server, the store and a 2.77B trainer side by side,
+  the trainer's speed.
+
 ## Step 2: SpecForge on the Spark (`specforge/`)
 
 Everything runs in the serving image, one container at a time, through
