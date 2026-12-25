@@ -58,7 +58,8 @@ Decides it: `perf.py`, `needle.py`, HumanEval thinking on, against the SGLang de
 - Commit `requirements/sglang-1.0.1-aarch64-py312.txt` from the Spark.
 
 ## Muse Glimmer
-- The hooks pilot on the Spark: baseline eval -> collect -> `train/sft.sh` -> eval.
+- The hooks adapter in daily use: Muse with `LORAS=hooks=...` and `kb_mcp.py` as the tool
+  (done on the bench 2026-12-25: general searches 97% -> 0%, accuracy 100% kept).
 - A long-context benchmark (`needle.py` at 1M).
 - `USE_HUB_KERNELS=0` for `vllm-muse-glimmer/train/run.sh`.
 
