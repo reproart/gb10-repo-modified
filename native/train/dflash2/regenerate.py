@@ -11,9 +11,11 @@ SpecForge's conversations.
   qwen4  --thinking-share of the prompts with thinking on at low effort, the rest off.
   muse   Muse cannot switch its reasoning off (its template ignores enable_thinking;
          reasoning_effort sets "Reasoning strength: 8 / 32 / 256 / 512" in its system
-         prompt), so every answer reasons, at an effort drawn per prompt from --efforts
-         (default low 0.5, medium 0.3, high 0.2): the draft has to predict reasoning of
-         the lengths it will meet when serving. vLLM returns the reasoning as `reasoning`
+         prompt), so every answer reasons, at an effort drawn per prompt from --efforts.
+         Default high only: the effort it is served at here (higher ones answer worse),
+         and the draft has to predict the reasoning it will meet when serving: Qwen4's
+         first fine-tune (README, ru1) gained nothing with thinking on because its data
+         reasoned at low and the measurement at the default effort. vLLM returns the reasoning as `reasoning`
          (SGLang as `reasoning_content`); both are kept as reasoning_content.
 
 A draft has to predict what this target writes, so the training answers come
@@ -94,7 +96,7 @@ def main():
     ap.add_argument("--model", default=None)
     ap.add_argument("--target", choices=["qwen4", "muse"], default=None,
                     help="default: muse when the served model id names it, else qwen4")
-    ap.add_argument("--efforts", default="low:0.5,medium:0.3,high:0.2", help="muse: reasoning effort shares")
+    ap.add_argument("--efforts", default="high:1", help="muse: reasoning effort shares, e.g. high:0.8,medium:0.2")
     ap.add_argument("--thinking-share", type=float, default=0.5)
     ap.add_argument("--temperature", type=float, default=0.7)
     ap.add_argument("--max-tokens", type=int, default=None, help="default 1536 (qwen4), 2048 (muse: it always reasons)")

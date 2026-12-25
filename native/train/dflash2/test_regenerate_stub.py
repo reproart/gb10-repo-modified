@@ -3,8 +3,8 @@
 
     python3 test_regenerate_stub.py
 
-* muse (the served id names it): every request carries a reasoning_effort drawn from
-  --efforts, none enable_thinking; vLLM's `reasoning` field is kept as reasoning_content;
+* muse (the served id names it): every request carries a reasoning_effort (high by
+  default; drawn from --efforts when given), none enable_thinking; vLLM's `reasoning` field is kept as reasoning_content;
   the default file is regen-muse.jsonl, max_tokens 2048;
 * qwen4: thinking on (reasoning_effort low) or off (enable_thinking false) per prompt,
   SGLang's reasoning_content kept, regen.jsonl, max_tokens 1536;
@@ -80,7 +80,12 @@ try:
     prompts.write_text("".join(json.dumps({"id": f"p{i}", "prompt": f"Вопрос {i}", "kind": "ru", "lang": "ru"}) + "\n"
                                for i in range(200)))
 
-    r = run(["--limit", "120", "--parallel", "8"], cache)
+    r = run(["--limit", "20", "--parallel", "8", "--out", str(tmp / "default.jsonl")], cache)
+    check("muse: high effort by default", r.returncode == 0 and len(SEEN) == 20 and all(
+        (b.get("chat_template_kwargs") or {}).get("reasoning_effort") == "high" for b in SEEN), r.stderr[-300:])
+    SEEN.clear()
+    mix = ["--efforts", "low:0.5,medium:0.3,high:0.2"]
+    r = run(["--limit", "120", "--parallel", "8", *mix], cache)
     out = cache / "dflash2/regen-muse.jsonl"
     check("muse: runs, writes regen-muse.jsonl", r.returncode == 0 and out.exists(), r.stdout[-300:] + r.stderr[-300:])
     recs = [json.loads(x) for x in out.read_text().splitlines()] if out.exists() else []
@@ -96,7 +101,7 @@ try:
           str(recs[:1]))
 
     SEEN.clear()
-    r = run(["--parallel", "8"], cache)
+    r = run(["--parallel", "8", *mix], cache)
     recs = [json.loads(x) for x in out.read_text().splitlines()]
     check("muse: a rerun does only the 80 prompts not done", r.returncode == 0 and len(SEEN) == 80 and len(recs) == 200
           and len({x["id"] for x in recs}) == 200, f"{len(SEEN)} requests, {len(recs)} lines")
