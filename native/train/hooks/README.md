@@ -112,6 +112,15 @@ example. Muse guesses ~18% of the config facts from names (a lane's SERVED_MODEL
 name); direct examples for those would teach it to skip checking exactly what the base
 changes (as the two traps did). `--direct all` is the first pilot's rule.
 
+Then the stock model again on the fixed bench: **100%** (85/85), 1.18 searches a question,
+general questions still searched 7/7; counterfactual new only 65%, both 35%, old only 0%.
+Collection on 305 train questions: 347 examples (267 searches, 47 counterfactuals, 33 direct),
+5 searches and 3 counterfactuals that never passed, 24.4 min. The behaviour to teach was only
+33 of 347 examples, and the eval had 7 general questions, so `general.jsonl` grew from 40 to
+120 (91 train, 29 eval): more technical ones near the project's subject but not about it
+(ports, git, shell, units), where the line between "look it up" and "I know this" runs.
+`collect --resume` appends what is not in the log yet, so the new ones cost minutes.
+
 ## First eval of the stock model (2026-12-04; 64 questions, before traps and implicit phrasing)
 
 | | tool, no prompt | teacher prompt | no tool |
