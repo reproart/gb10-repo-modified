@@ -36,7 +36,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from kb import KB, NATIVE, default_files  # noqa: E402
+from kb import KB, NATIVE, default_files, shown  # noqa: E402
 
 NAME, VERSION = "gb10-kb", "1.0"
 VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
@@ -155,7 +155,7 @@ def call(lib, name, args):
             return "No results. Try other words: exact names, or the words the documents would use.", False
         out = []
         for h in hits:
-            text = h["text"] if len(h["text"]) <= 1500 else h["text"][:1500] + " …"
+            text = shown(h["text"], 1500, h["path"].endswith(".sh"))
             where = h["path"] + (f" > {h['title']}" if h["title"] else "")
             out.append(f"[{where}] (score {h['score']})\n{text}")
         return "\n\n---\n\n".join(out), False

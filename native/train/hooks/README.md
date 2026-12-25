@@ -77,6 +77,41 @@ field, the reasoning sent back, the files per model, an adapter's parent);
 example's arguments and loss mask, the fake quantization under the adapters, a run with eval
 and fork). Neither has met the real model yet.
 
+## Muse Glimmer, stock model (2026-12-25; 85 eval questions)
+
+| | tool, no prompt | no tool |
+|---|---|---|
+| accuracy, all | **95.3%** | 23.5% |
+| config / doc / trap / general | 97% / 100% / 67% / 100% | 18% / 0% / 17% / 100% |
+| searched: project fact not known / known / general | 100% / 100% / **100%** | - |
+| searches per question | 1.51 | - |
+| counterfactual: new only / both / old only / neither | 53% / 33% / 8% / 6% | - |
+
+Muse with the tool is where Qwen4 was (93%), with fewer searches (1.5 against 2.2), and it
+searches every project question, known or not, as it should. **Its one clear miss: it searched
+all 7 general questions** ("Who wrote War and Peace?"), where Qwen4 searched none. That is
+the adapter's job here. The "both" counterfactuals are again the base contradicting itself
+(the edit leaves comments and docs with the old value), and Muse says so ("looks like a
+copy-paste error").
+
+Of the 4 wrong answers, none was the model's:
+- **2 traps were stale**: `traps.jsonl` still wanted the BF16 KV and the `4d35041f` pin, both
+  changed on 2026-12-24; Muse answered the current values. Fixed (and trap:009, MTP_STEPS 2 -> 3,
+  a train question: it would have made wrong examples).
+- **`verify.py` read `${CHUNKED_PREFILL:-2048}` as -2048**: the bash default's dash taken for a
+  minus sign. Fixed; it also failed right answers at collection time, dropping examples.
+- **2 searches came back without the assignment** (`vllm-b12x` REASONING_PARSER, 5 calls;
+  `qwen4-35b` SERVED_MODEL_NAME): `kb.py` showed 1,200 characters of chunks up to 1,500-3,000,
+  and in a shell file the `KNOB="${KNOB:-...}"` line comes after its comment: 39 of 367 shell
+  chunks hid one. Now the cut part's assignments follow the cut (`kb.shown`, in
+  `kb_mcp.py` too).
+
+And one change to collection: **`--direct general`** (the default) makes no-search examples of
+known general questions only; a project fact the model knows closed-book still gets a search
+example. Muse guesses ~18% of the config facts from names (a lane's SERVED_MODEL_NAME is its
+name); direct examples for those would teach it to skip checking exactly what the base
+changes (as the two traps did). `--direct all` is the first pilot's rule.
+
 ## First eval of the stock model (2026-12-04; 64 questions, before traps and implicit phrasing)
 
 | | tool, no prompt | teacher prompt | no tool |
