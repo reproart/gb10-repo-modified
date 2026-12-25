@@ -106,6 +106,26 @@ small counts (GrandMaster: 151,822 rows, 7,346 topic clusters). `regenerate.py`
 prints tokens/s and the hours left every 50 answers; checked against a fake
 server (resume included).
 
+### The same for Muse Glimmer (`--target muse`, plan: `../../docs/muse-plan.md` §2)
+
+Meta's DFlash-2 draft for Muse accepts 1.9 tokens a step on Russian against 5.5 on code, so the
+same fine-tune applies: the same prompts, answers from Muse.
+
+```bash
+cd native/vllm-muse-glimmer
+LORAS=none DRAFT=off LANGUAGE_ONLY=1 MAX_SEQS=96 ./serve.sh   # no adapter, no draft, text only, a big batch
+cd ../train/dflash2
+python3 regenerate.py --limit 50 --parallel 96      # muse picked from the served id -> regen-muse.jsonl
+python3 regenerate.py --parallel 96                 # the night run; rerun to continue
+```
+
+- **Muse always reasons** (its template ignores `enable_thinking`), so each prompt gets a
+  `reasoning_effort` drawn by its id from `--efforts` (default low 0.5, medium 0.3, high 0.2;
+  "Reasoning strength: 8 / 32 / 256 / 512" in its system prompt), up to 2,048 tokens.
+- vLLM's `reasoning` field is kept as `reasoning_content` (SGLang's name, what SpecForge reads).
+- No draft and no adapter for throughput, as for Qwen4: the answers do not depend on either.
+- `test_regenerate_stub.py`: both targets, vLLM's field, the effort mix, a rerun.
+
 ## Step 2: SpecForge on the Spark (`specforge/`)
 
 Everything runs in the serving image, one container at a time, through
