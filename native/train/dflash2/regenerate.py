@@ -107,6 +107,10 @@ def main():
     a.max_tokens = a.max_tokens or (2048 if a.target == "muse" else 1536)
     efforts = parse_efforts(a.efforts) if a.target == "muse" else None
 
+    if not Path(a.prompts).exists():
+        raise SystemExit(f"no prompts at {a.prompts}: make them once (no GPU; the server may run):\n"
+                         "  python3 -m venv ~/.venvs/gb10-data && ~/.venvs/gb10-data/bin/pip install -q pyarrow huggingface_hub\n"
+                         f"  ~/.venvs/gb10-data/bin/python {Path(__file__).with_name('prompts.py')}")
     with open(a.prompts) as f:
         prompts = [json.loads(line) for line in f if line.strip()]
     if a.limit:
