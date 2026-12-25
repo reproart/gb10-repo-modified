@@ -1339,6 +1339,7 @@ results/       RESULTS.md: all measurements (Docker build)
                REPRODUCTION.md: an independent run
                runs/: saved benchmark output (gitignored)
 docs/          muse-glimmer.md: Muse Glimmer 1.5 handbook (Russian): model, memory, measurements, training manual, questions
+               muse-plan.md: Muse work plan and the hooks pilot's observations (Russian)
                qwen4-35b.md: Qwen4-35B-A3B handbook (Russian): model, defaults and why, measurements, manual, systemd service
                cache-transfer.md: move the weights to a new machine, offline
                gpu-file-reads.md: a kernel reading a file in place (the PLE table): why prefill

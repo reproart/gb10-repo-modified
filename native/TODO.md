@@ -58,6 +58,13 @@ Decides it: `perf.py`, `needle.py`, HumanEval thinking on, against the SGLang de
 - Commit `requirements/sglang-1.0.1-aarch64-py312.txt` from the Spark.
 
 ## Muse Glimmer
+Plan with the pilot's observations: `docs/muse-plan.md`.
+- **A Russian DFlash-2 draft** (first): Meta's draft accepts 1.9 tokens a step on Russian (22.7 tok/s)
+  against 5.5 on code. Fine-tune it with SpecForge as `train/dflash2/` does for Qwen4; the capture
+  runs on native SGLang 1.0.1 (it serves Muse, maps its DFlash-2 layers, has the plugin's hooks);
+  the draft is NVFP4 W4A16, dequantized for training.
+- **One adapter: hooks + abliteration**, exact: rank 16 + 1 + 1 on o_proj / down_proj
+  (`scripts/combine-lora.py`, to write).
 - The hooks adapter in daily use: Muse with `LORAS=hooks=...` and `kb_mcp.py` as the tool
   (done on the bench 2026-12-25: general searches 97% -> 0%, accuracy 100% kept).
 - A long-context benchmark (`needle.py` at 1M).
