@@ -121,6 +121,29 @@ Collection on 305 train questions: 347 examples (267 searches, 47 counterfactual
 (ports, git, shell, units), where the line between "look it up" and "I know this" runs.
 `collect --resume` appends what is not in the log yet, so the new ones cost minutes.
 
+## Muse Glimmer: the first adapter (2026-12-25)
+
+405 examples (267 searches, 47 counterfactuals, 91 direct answers to general questions),
+659,518 tokens, 62,188 of them in the loss, none cut at 8192; `train/sft.sh --seq-len 8192`:
+41 steps of ~16K tokens, one epoch, LoRA r16 on q/k/v/o and gate/up/down of the 52 text layers,
+~1.9 h on the Spark. Served on Meta's NVFP4 weights (`LORAS=hooks=...`), the same 107 questions:
+
+| | stock Muse | `hooks` adapter |
+|---|---|---|
+| accuracy, all (107) | 100% | **100%** |
+| searched: general (29) | 96.6% (28) | **0%** |
+| searched: project fact known / not known | 100% / 100% | 100% / 100% |
+| searches per searched question | 1.22 | **1.09** |
+| counterfactual: new only / both / old only | 65% / 35% / 0% | **82%** / 18% / 0% |
+| decode, code / Russian (`lora_check`) | 65.9 / 22.7 tok/s | 67.5 / 22.8 |
+
+**It learned exactly the missing behaviour and kept the rest:** no search for general
+knowledge (28 of 29 -> 0 of 29), every project fact still checked, known or not, nothing lost
+on accuracy, fewer repeat searches, and the base wins more cleanly (the remembered value is
+mentioned beside the new one in 18% of the counterfactuals, from 35%). `lora_check`: harmless
+answers differ in wording only (none refused; the Russian tea answer is shorter), and the
+LoRA costs no decode speed. One epoch was enough; the fork at step 33 was not needed.
+
 ## First eval of the stock model (2026-12-04; 64 questions, before traps and implicit phrasing)
 
 | | tool, no prompt | teacher prompt | no tool |
