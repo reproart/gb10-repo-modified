@@ -157,6 +157,20 @@ def chunk_shell(path, text):
     return out
 
 
+def shown(text, max_chars, shell=False):
+    """A chunk cut to max_chars at a line end. In a shell file the assignments of the cut part
+    follow the cut: a knob's KNOB="${KNOB:-default}" line comes after its comment, so a long
+    comment would otherwise hide the default the passage is about (39 of 367 shell chunks
+    of this repository did)."""
+    if len(text) <= max_chars:
+        return text
+    head = text[:max_chars]
+    nl = head.rfind("\n")
+    head = head[:nl] if nl > max_chars // 2 else head
+    defs = [ln for ln in text[len(head):].splitlines() if DEFINES.match(ln)] if shell else []
+    return head + "\n…\n" + "\n".join(defs) if defs else head + " …"
+
+
 class KB:
     """Chunks and a BM25 index over them. Knob names and places get help plain
     BM25 lacks: a chunk that defines a knob the query names (KNOB=... in a
@@ -241,7 +255,7 @@ class KB:
             return "No results."
         out = []
         for h in hits:
-            text = h["text"] if len(h["text"]) <= max_chars else h["text"][:max_chars] + " …"
+            text = shown(h["text"], max_chars, h["path"].endswith(".sh"))
             where = h["path"] + (f" ({h['title']})" if h["title"] else "")
             out.append(f"[{where}]\n{text}")
         return "\n\n---\n\n".join(out)

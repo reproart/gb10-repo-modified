@@ -61,6 +61,9 @@ class Stub(BaseHTTPRequestHandler):
         q = next(m["content"] for m in msgs if m["role"] == "user")
         if "France" in q:
             msg = {"role": "assistant", "content": "Paris.", "reasoning": "I know this."}
+        elif "served name" in q and (not body.get("tools") or msgs[-1]["role"] == "tool"):
+            # a project fact the model guesses right closed-book (and after a search)
+            msg = {"role": "assistant", "content": "It is muse-glimmer.", "reasoning": "The lane's name."}
         elif not body.get("tools") or msgs[-1]["role"] == "tool":
             seen_tool = msgs[-1]["role"] == "tool"
             msg = {"role": "assistant", "content": "The port is 8888." if seen_tool else "Not sure.",
@@ -81,20 +84,21 @@ def main():
         qs = tmp / "questions.jsonl"
         rows = [{"id": "c1", "kind": "config", "split": "train", "question": "Which port does the muse lane use?", "answers": ["8888"]},
                 {"id": "g1", "kind": "general", "split": "train", "question": "Capital of France?", "answers": ["Paris"]},
+                {"id": "c3", "kind": "config", "split": "train", "question": "The muse lane's served name?", "answers": ["muse-glimmer"]},
                 {"id": "c2", "kind": "config", "split": "eval", "question": "Which port does the muse lane use?", "answers": ["8888"]},
                 {"id": "g2", "kind": "general", "split": "eval", "question": "Capital of France?", "answers": ["Paris"]}]
         qs.write_text("".join(json.dumps(r) + "\n" for r in rows))
         env = dict(os.environ, GB10_BASE_URL=url, GB10_MODEL="muse-glimmer")
         common = ["--questions", str(qs), "--out-dir", str(tmp), "--parallel", "2", "--probe", "1", "--tries", "1"]
         r = subprocess.run([sys.executable, str(HERE / "collect.py"), "collect", *common], env=env,
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=120, check=False)
         check("collect runs", r.returncode == 0, r.stderr[-500:] + r.stdout[-300:])
         train = tmp / "hooks-train-muse-glimmer.jsonl"
         check("files named after the model", train.exists() and (tmp / "collect-log-muse-glimmer.jsonl").exists(),
               str(sorted(p.name for p in tmp.iterdir())))
         exs = [json.loads(x) for x in train.read_text().splitlines()] if train.exists() else []
         by = {e["meta"]["type"]: e for e in exs}
-        s = by.get("search", {})
+        s = next((e for e in exs if e["meta"]["id"] == "c1"), {})
         turns = [m for m in s.get("messages", []) if m["role"] == "assistant"]
         check("search example: reasoning kept on every assistant turn (vLLM's `reasoning` field)",
               len(turns) == 2 and [t.get("reasoning_content") for t in turns] == ["Look it up.", "Found it."], str(turns))
@@ -102,14 +106,25 @@ def main():
               all(e["tools"][0]["function"]["name"] == "kb_search" and e["chat_template_kwargs"] == {"reasoning_effort": "low"}
                   and all(m["role"] != "system" for m in e["messages"]) for e in exs) and set(by) == {"search", "direct"},
               str([e["meta"] for e in exs]))
+        types = {e["meta"]["id"]: e["meta"]["type"] for e in exs}
+        check("--direct general: a known general question is a direct example, a known project fact a search",
+              types.get("g1") == "direct" and types.get("c3") == "search", str(types))
         followups = [b for b in SEEN if b.get("tools") and b["messages"][-1]["role"] == "tool"]
         sent_back = [m for b in followups for m in b["messages"] if m["role"] == "assistant" and m.get("tool_calls")]
         check("the reasoning goes back with the tool call", sent_back and all(m.get("reasoning_content") == "Look it up."
                                                                               for m in sent_back), str(sent_back[:1]))
 
+        all_dir = tmp / "all"
+        all_dir.mkdir()
+        r = subprocess.run([sys.executable, str(HERE / "collect.py"), "collect", *common, "--out-dir", str(all_dir),
+                            "--direct", "all"], env=env, capture_output=True, text=True, timeout=120, check=False)
+        ex_all = [json.loads(x) for x in (all_dir / "hooks-train-muse-glimmer.jsonl").read_text().splitlines()]
+        check("--direct all: the known project fact is a direct example (the first pilot's rule)",
+              {e["meta"]["id"]: e["meta"]["type"] for e in ex_all}.get("c3") == "direct", str([e["meta"] for e in ex_all]))
+
         SEEN.clear()
         r = subprocess.run([sys.executable, str(HERE / "collect.py"), "eval", "--model", "hooks", *common], env=env,
-                           capture_output=True, text=True, timeout=120)
+                           capture_output=True, text=True, timeout=120, check=False)
         check("eval of a vLLM adapter runs", r.returncode == 0, r.stderr[-500:] + r.stdout[-300:])
         check("its 'did not know' is the parent's closed book", (tmp / "eval-knows-muse-glimmer.jsonl").exists()
               and any(b["model"] == "muse-glimmer" and not b.get("tools") for b in SEEN)

@@ -22,7 +22,12 @@ def numbers(text):
     """Numbers in the text: a comma before exactly three digits groups thousands (8,888), any other comma is a
     decimal comma (69,5 as Russian writes it); spaces between digit groups are thousands separators."""
     out = []
-    for m in NUM.findall(text):
+    for mt in NUM.finditer(text):
+        m = mt.group()
+        # bash's ${VAR:-2048}: that dash is syntax, not a minus sign (${VAR-2048} never matches
+        # the sign: the lookbehind sees the name's last letter)
+        if m[0] in "-+" and re.search(r"\$\{\w+:$", text[:mt.start()]):
+            m = m[1:]
         s = re.sub(r"[ \u00a0\u202f]", "", m.strip())
         if "," in s:
             s = s.replace(",", "") if re.fullmatch(r"[-+]?\d{1,3}(,\d{3})+(\.\d+)?", s) else s.replace(",", ".", 1)
@@ -70,6 +75,10 @@ if __name__ == "__main__":
         ("248 320 строк", ["248320"], True),
         ("1,234,567 tokens", ["1234567"], True),
         ("1, 2 и 3", ["123"], False),
+        ('CHUNKED_PREFILL="${CHUNKED_PREFILL:-2048}"', ["2048"], True),
+        ('MTP_STEPS="${MTP_STEPS-3}"', ["3"], True),
+        ("offset -1 from the end", ["1"], False),
+        ("X=-1", ["-1"], True),
     ]
     bad = [(r, a, want) for r, a, want in cases if passes(r, a) != want]
     print("ok" if not bad else f"FAILED: {bad}")

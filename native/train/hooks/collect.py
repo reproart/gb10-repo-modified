@@ -13,8 +13,14 @@ collect, per question of the train split:
   1. closed book: asked --probe times without tools (temperature 0.7); "knows"
      when every answer passes (verify.py). That is the label the adapter has to
      learn: answer from memory, or search.
-  2. knows: one of those answers becomes the example (tools offered, not used).
-  3. does not know: the question with the kb_search tool (kb.py) and a teacher
+  2. knows, and a general question: one of those answers becomes the example
+     (tools offered, not used). A project fact goes on to 3 whether known or
+     not (--direct general, the default): a remembered value is a guess the
+     base may have moved on from (the repository's defaults change; the trap
+     answers did twice in a month), so the adapter learns to check every
+     project fact and to skip only general knowledge. --direct all: any known
+     question becomes a direct example (the first pilot's rule).
+  3. does not know, or a project fact: the question with the kb_search tool (kb.py) and a teacher
      system prompt ("search project facts, not general knowledge; the base wins
      over memory"); up to --tries dialogues, the first whose final answer passes
      becomes the example (its reasoning, tool calls, the tool results, the
@@ -205,7 +211,7 @@ def collect_one(q, kb, kb_edits, a, rng):
     rec["closed_pass"] = sum(p for p, _ in probe)
     rec["knows"] = rec["closed_pass"] == a.probe
     examples = []
-    if rec["knows"]:
+    if rec["knows"] and (a.direct == "all" or q["kind"] == "general"):
         examples.append({"tools": [TOOL], "messages": [{"role": "user", "content": q["question"]}, probe[0][1]],
                          "chat_template_kwargs": a.template, "meta": {"id": q["id"], "type": "direct"}})
     else:
@@ -416,6 +422,8 @@ def main():
     ap.add_argument("--tries", type=int, default=3, help="dialogues per question until one passes")
     ap.add_argument("--max-calls", type=int, default=4, help="kb_search calls per dialogue (then an answer is asked for)")
     ap.add_argument("-k", type=int, default=3, help="passages per search")
+    ap.add_argument("--direct", choices=["general", "all"], default="general",
+                    help="collect: which known questions become no-search examples (default: general ones only)")
     ap.add_argument("--cf-share", type=float, default=0.3)
     ap.add_argument("--max-tokens", type=int, default=1536)
     ap.add_argument("--template", default='{"reasoning_effort": "low"}', help="chat_template_kwargs (JSON)")
