@@ -114,6 +114,15 @@ def main():
         check("the reasoning goes back with the tool call", sent_back and all(m.get("reasoning_content") == "Look it up."
                                                                               for m in sent_back), str(sent_back[:1]))
 
+        n_before = len(train.read_text().splitlines())
+        rows.append({"id": "g3", "kind": "general", "split": "train", "question": "Capital of France, again?", "answers": ["Paris"]})
+        qs.write_text("".join(json.dumps(x) + "\n" for x in rows))
+        r = subprocess.run([sys.executable, str(HERE / "collect.py"), "collect", *common, "--resume"], env=env,
+                           capture_output=True, text=True, timeout=120, check=False)
+        lines = [json.loads(x) for x in train.read_text().splitlines()]
+        check("--resume: only the new question is collected, appended to the same files",
+              r.returncode == 0 and len(lines) == n_before + 1 and lines[-1]["meta"]["id"] == "g3"
+              and "1 to go" in r.stdout, r.stdout[-300:] + r.stderr[-300:])
         all_dir = tmp / "all"
         all_dir.mkdir()
         r = subprocess.run([sys.executable, str(HERE / "collect.py"), "collect", *common, "--out-dir", str(all_dir),
