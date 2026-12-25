@@ -350,11 +350,16 @@ def run(a):
         qs = load_questions(a, "train")
         rng = random.Random(a.seed)
         rngs = {q["id"]: random.Random(rng.random()) for q in qs}
-        print(f"collect: {len(qs)} train questions on {a.model} at {common.BASE_URL}; closed book x{a.probe}, "
-              f"up to {a.tries} dialogues, counterfactuals for {a.cf_share:.0%} of config questions", flush=True)
         train_path = out_dir / f"hooks-train-{slug(a.model)}.jsonl"
         log_path = out_dir / f"collect-log-{slug(a.model)}.jsonl"
-        train, log = train_path.open("w"), log_path.open("w")
+        if a.resume and log_path.exists():   # only the questions not done yet (new ones, or failed with an error)
+            done = {r["id"] for r in read_jsonl(log_path) if "error" not in r}
+            qs = [q for q in qs if q["id"] not in done]
+            print(f"--resume: {len(done)} questions done in {log_path.name}, {len(qs)} to go", flush=True)
+        print(f"collect: {len(qs)} train questions on {a.model} at {common.BASE_URL}; closed book x{a.probe}, "
+              f"up to {a.tries} dialogues, counterfactuals for {a.cf_share:.0%} of config questions", flush=True)
+        mode = "a" if a.resume else "w"
+        train, log = train_path.open(mode), log_path.open(mode)
         stats = {"knows": 0, "search_ok": 0, "search_fail": 0, "cf_ok": 0, "cf_fail": 0, "examples": 0}
         with ThreadPoolExecutor(a.parallel) as pool:
             futs = [pool.submit(collect_one, q, kb, kb_edits, a, rngs[q["id"]]) for q in qs]
@@ -422,6 +427,8 @@ def main():
     ap.add_argument("--tries", type=int, default=3, help="dialogues per question until one passes")
     ap.add_argument("--max-calls", type=int, default=4, help="kb_search calls per dialogue (then an answer is asked for)")
     ap.add_argument("-k", type=int, default=3, help="passages per search")
+    ap.add_argument("--resume", action="store_true",
+                    help="collect: append to this model's files, skipping questions its log has done")
     ap.add_argument("--direct", choices=["general", "all"], default="general",
                     help="collect: which known questions become no-search examples (default: general ones only)")
     ap.add_argument("--cf-share", type=float, default=0.3)
