@@ -7,7 +7,7 @@
 #
 #   ./sf-muse.sh setup                the venv (once; TRAIN_CACHE/specforge-muse-venv-*)
 #   ./sf-muse.sh view                 the target view SpecForge binds (embedding and head of the
-#                                     BF16 base, no logit cap; ~5 GiB)
+#                                     NVFP4 checkpoint in BF16, no logit cap; ~5 GiB)
 #   ./sf-muse.sh convert              Meta's draft -> TRAIN_CACHE/dflash2/muse-canonical, checked
 #                                     (once: again it says so; --force converts again)
 #   ./sf-muse.sh prepare [--check 3]  regen-muse.jsonl -> TRAIN_CACHE/dflash2/train-tokens-muse.jsonl
@@ -26,14 +26,14 @@
 #   checks it got them. It runs with ../../../patches/gb10_muse_embed.py (GB10_MUSE_EMBED=1):
 #   SGLang 1.0.1 hands its NVFP4 embedding method only to "NVFP4" layers, Muse's is W4A16_NVFP4.
 # - SpecForge binds the target's embedding and head, which Muse's NVFP4 checkpoint stores in
-#   NVFP4 (SpecForge takes unquantized weights only), so its target is a view of the BF16 base
-#   (MODEL_BF16_DIR, ../../../vllm-muse-glimmer/train/dequant.sh) without
-#   final_logit_softcapping (target_view.py says why that is safe).
+#   NVFP4 (SpecForge takes unquantized weights only), so its target is a view: those two
+#   tables dequantized to BF16 as SGLang serves them, in one file (SpecForge refuses symlinked
+#   shards), config.json without final_logit_softcapping (target_view.py says why that is safe).
 # - CAPTURE_MEM default 0.25: Muse NVFP4 is ~19 GiB with the vision tower; the trainer of a
 #   2.77B draft needs most of the rest.
 #
 # Knobs: CAPTURE_MEM, CONFIG (muse-dflash2-ru.yaml), RUN, SGLANG_VENV (the SGLang 1.0.1 venv,
-# default $GB10_WORKDIR/venv-sglang-1.0.1), MODEL_DIR / MODEL_BF16_DIR / DRAFT_DIR as in
+# default $GB10_WORKDIR/venv-sglang-1.0.1), MODEL_DIR / DRAFT_DIR as in
 # ../../../vllm-muse-glimmer/config.sh, SF_DRY_RUN=1 (print the train commands, start nothing).
 # Needs the whole box for train: refuses next to a model server. Logs: TRAIN_CACHE/dflash2/runs/RUN/logs/.
 set -euo pipefail
@@ -108,8 +108,8 @@ case "$cmd" in
   setup) setup ;;
   shell) exec bash ;;
   view)
-    [ -f "$MODEL_BF16_DIR/config.json" ] || { echo "no BF16 base at $MODEL_BF16_DIR: ../../../vllm-muse-glimmer/train/dequant.sh" >&2; exit 1; }
-    exec python target_view.py "$MODEL_BF16_DIR" "$VIEW" ;;  # says so when the view is current
+    [ -f "$MODEL_DIR/config.json" ] || { echo "no checkpoint at $MODEL_DIR: ../../../vllm-muse-glimmer/fetch.sh model" >&2; exit 1; }
+    exec python target_view.py "$MODEL_DIR" "$VIEW" ;;  # says so when the view is current
   convert)
     [ -d "$VIEW" ] || { echo "no $VIEW: ./sf-muse.sh view" >&2; exit 1; }
     [ -f "$DRAFT_DIR/config.json" ] || { echo "no draft at $DRAFT_DIR: ../../../vllm-muse-glimmer/fetch.sh" >&2; exit 1; }
