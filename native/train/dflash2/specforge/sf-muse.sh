@@ -36,7 +36,8 @@
 #
 # Knobs: CAPTURE_MEM, CONFIG (muse-dflash2-ru.yaml), RUN, SGLANG_VENV (the SGLang 1.0.1 venv,
 # default $GB10_WORKDIR/venv-sglang-1.0.1), MODEL_DIR / DRAFT_DIR as in
-# ../../../vllm-muse-glimmer/config.sh, SF_DRY_RUN=1 (print the train commands, start nothing).
+# ../../../vllm-muse-glimmer/config.sh, MIN_SEQUENCES (1000: train refuses fewer unless the run
+# passes data.max_prompts), SF_DRY_RUN=1 (print the train commands, start nothing).
 # Needs the whole box for train: refuses next to a model server. Logs: TRAIN_CACHE/dflash2/runs/RUN/logs/.
 set -euo pipefail
 
@@ -136,6 +137,14 @@ case "$cmd" in
     if [ "$D/regen-muse.jsonl" -nt "$TOKENS" ]; then
       echo "$D/regen-muse.jsonl is newer than $TOKENS: ./sf-muse.sh prepare" >&2; exit 1
     fi
+    # a full run on a handful of sequences is a mistake (the first two full runs trained on the
+    # 50-prompt trial): refused unless the run limits its prompts itself (a smoke run)
+    n_seq=$(wc -l < "$TOKENS")
+    if [ "$n_seq" -lt "${MIN_SEQUENCES:-1000}" ] && [[ " $* " != *" data.max_prompts="* ]]; then
+      echo "only $n_seq sequences in $TOKENS (a trial's?): regenerate.py --limit 8000, then ./sf-muse.sh prepare" >&2
+      echo "  (a smoke run passes data.max_prompts=N; MIN_SEQUENCES=0 skips this check)" >&2
+      exit 1
+    fi
     [ -f "$MODEL_DIR/config.json" ] || { echo "no checkpoint at $MODEL_DIR" >&2; exit 1; }
     if [ "$SF_DRY_RUN" != 1 ]; then
       for c in $(docker ps --format '{{.Names}}' 2>/dev/null); do
@@ -208,7 +217,7 @@ case "$cmd" in
     done > "$L/mem.log" 2>/dev/null &
     pids+=($!)
     echo "memory  $L/mem.log every 10 s"
-    echo "data    $(wc -l < "$TOKENS") sequences ($TOKENS)"
+    echo "data    $n_seq sequences ($TOKENS)"
     echo "train   $CONFIG, run $RUN -> $D/runs/$RUN"
     "${trainer[@]}" 2>&1 | tee "$L/train.log"
     ;;

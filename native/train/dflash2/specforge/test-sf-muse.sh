@@ -24,7 +24,7 @@ run() {  # run [VAR=value ...] -- args: sf-muse.sh with the stand-ins; output in
   local envs=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
   [ "${1:-}" = -- ] && shift
-  env SGLANG_VENV="$SV" TRAIN_CACHE="$TC" MODEL_DIR="$M" MODEL_BF16_DIR="$B" SF_DRY_RUN=1 RUN=t "${envs[@]}" \
+  env SGLANG_VENV="$SV" TRAIN_CACHE="$TC" MODEL_DIR="$M" MODEL_BF16_DIR="$B" SF_DRY_RUN=1 RUN=t MIN_SEQUENCES=0 "${envs[@]}" \
     "$HERE/sf-muse.sh" "$@" > "$T/out" 2>&1
 }
 line() { grep "^$1 " "$T/out"; }
@@ -102,6 +102,13 @@ run -- train; rc=$?
 [ "$rc" != 0 ] && grep -q "is newer than .*: ./sf-muse.sh prepare" "$T/out"
 check "refuses train on tokens older than regen-muse.jsonl (says to prepare)" $?
 rm "$D/regen-muse.jsonl"
+
+run MIN_SEQUENCES=5 -- train; rc=$?
+[ "$rc" != 0 ] && grep -q "only 1 sequences" "$T/out"
+check "refuses a full run on too few sequences (a trial's)" $?
+run MIN_SEQUENCES=5 -- train data.max_prompts=32; rc=$?
+[ "$rc" = 0 ]
+check "a smoke run (data.max_prompts) passes the size check" $?
 
 run -- export onlyone; rc=$?
 [ "$rc" = 2 ] && grep -q "usage" "$T/out"
