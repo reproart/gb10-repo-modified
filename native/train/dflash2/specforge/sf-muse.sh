@@ -131,6 +131,11 @@ case "$cmd" in
     done
     # a view of the first version (all shards symlinked, which SpecForge refuses) is rebuilt by view
     [ -L "$VIEW/model.safetensors" ] && { echo "$VIEW is an old view: ./sf-muse.sh view" >&2; exit 1; }
+    # tokens made before the regeneration they come from (the first full run trained on a 50-prompt
+    # trial's): prepare again
+    if [ "$D/regen-muse.jsonl" -nt "$TOKENS" ]; then
+      echo "$D/regen-muse.jsonl is newer than $TOKENS: ./sf-muse.sh prepare" >&2; exit 1
+    fi
     [ -f "$MODEL_DIR/config.json" ] || { echo "no checkpoint at $MODEL_DIR" >&2; exit 1; }
     if [ "$SF_DRY_RUN" != 1 ]; then
       for c in $(docker ps --format '{{.Names}}' 2>/dev/null); do
@@ -203,6 +208,7 @@ case "$cmd" in
     done > "$L/mem.log" 2>/dev/null &
     pids+=($!)
     echo "memory  $L/mem.log every 10 s"
+    echo "data    $(wc -l < "$TOKENS") sequences ($TOKENS)"
     echo "train   $CONFIG, run $RUN -> $D/runs/$RUN"
     "${trainer[@]}" 2>&1 | tee "$L/train.log"
     ;;

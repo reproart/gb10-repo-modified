@@ -97,6 +97,12 @@ run -- train; rc=$?
 check "refuses train on an old view (symlinked weights, which SpecForge refuses)" $?
 rm "$D/muse-target-view/model.safetensors"; mv "$T/w" "$D/muse-target-view/model.safetensors"
 
+touch -d '+1 minute' "$D/regen-muse.jsonl"
+run -- train; rc=$?
+[ "$rc" != 0 ] && grep -q "is newer than .*: ./sf-muse.sh prepare" "$T/out"
+check "refuses train on tokens older than regen-muse.jsonl (says to prepare)" $?
+rm "$D/regen-muse.jsonl"
+
 run -- export onlyone; rc=$?
 [ "$rc" = 2 ] && grep -q "usage" "$T/out"
 check "export wants CKPT and OUT" $?

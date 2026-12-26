@@ -53,6 +53,74 @@ class Rewrite(unittest.TestCase):
         self.assertIn("gb10_sf_save.TARGET_MODULE, gb10_sf_save.apply", text)
 
 
+class Controller(unittest.TestCase):
+    def fake(self):
+        mod = types.ModuleType(gb10_sf_save.CONTROLLER_MODULE)
+        calls = []
+
+        class TrainerController:
+            def save_checkpoint(self, step):
+                calls.append(("save", step))
+                return f"ckpt{step}"
+
+        mod.TrainerController = TrainerController
+        return mod, calls
+
+    def test_cache_released_around_the_save(self):
+        mod, calls = self.fake()
+        saved = gb10_sf_save.release_cached
+        gb10_sf_save.release_cached = lambda: calls.append("release") or 1.5
+        try:
+            gb10_sf_save.apply_controller(mod)
+            gb10_sf_save.apply_controller(mod)  # twice: wrapped once
+            with self.assertLogs(gb10_sf_save.logger, "WARNING") as logs:
+                got = mod.TrainerController().save_checkpoint(7)
+        finally:
+            gb10_sf_save.release_cached = saved
+        self.assertEqual(got, "ckpt7")
+        self.assertEqual(calls, ["release", ("save", 7), "release"])
+        self.assertIn("1.5 GiB", logs.output[0])
+
+    def test_released_even_when_the_save_fails(self):
+        mod, calls = self.fake()
+
+        def boom(self, step):
+            raise OSError("disk full")
+
+        mod.TrainerController.save_checkpoint = boom
+        saved = gb10_sf_save.release_cached
+        gb10_sf_save.release_cached = lambda: calls.append("release") or 0.0
+        try:
+            gb10_sf_save.apply_controller(mod)
+            with self.assertRaises(OSError), self.assertLogs(gb10_sf_save.logger, "WARNING"):
+                mod.TrainerController().save_checkpoint(1)
+        finally:
+            gb10_sf_save.release_cached = saved
+        self.assertEqual(calls, ["release", "release"])
+
+    def test_missing_controller_warns(self):
+        with self.assertLogs(gb10_sf_save.logger, "WARNING"):
+            gb10_sf_save.apply_controller(types.ModuleType(gb10_sf_save.CONTROLLER_MODULE))
+
+    def test_release_without_cuda(self):
+        self.assertEqual(gb10_sf_save.release_cached(), 0.0)  # CPU here: nothing to give back
+
+    def test_sitecustomize_hooks_the_controller(self):
+        text = (Path(__file__).parent / "sitecustomize.py").read_text()
+        self.assertIn("gb10_sf_save.CONTROLLER_MODULE, gb10_sf_save.apply_controller", text)
+
+    def test_real_controller(self):
+        try:
+            import specforge.training.controller as controller
+        except ImportError as e:
+            self.skipTest(f"SpecForge not importable: {e}")
+        gb10_sf_save.apply_controller(controller)
+        fn = controller.TrainerController.save_checkpoint
+        self.assertTrue(getattr(fn, "_gb10_sf_save", False))
+        import inspect
+        self.assertEqual(list(inspect.signature(fn).parameters), ["self", "step"])  # wraps keeps it
+
+
 class RealSpecForge(unittest.TestCase):
     def setUp(self):
         try:
