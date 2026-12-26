@@ -2,8 +2,8 @@
 # (Russian-heavy, reasoning at high), on one DGX Spark, natively (sf-muse.sh): one SGLang 1.0.1
 # capture server (Muse NVFP4, prefill only, layer inputs 2/14/26/38/50 into the store) and one
 # trainer rank, the hidden states passing through a local Mooncake store over TCP. sf-muse.sh
-# fills in the paths (model.target_model_path: a view of the BF16 base, whose head and embedding
-# SpecForge binds; draft, initialization, data, output_dir, control dirs).
+# fills in the paths (model.target_model_path: a view with the target's head and embedding in
+# BF16, which SpecForge binds; draft, initialization, data, output_dir, control dirs).
 #
 # The same recipe as qwen4-dflash2-ru.yaml, scaled to a 2.77B draft (7x RadixArk's for Qwen4):
 # - 16 sequences a step (Qwen4: 32), the store and the trainer share 128 GB with the capture
@@ -17,7 +17,7 @@
 run_id: muse-dflash2-ru
 
 model:
-  target_model_path: muse-target-view                    # sf-muse.sh: target_view.py of MODEL_BF16_DIR
+  target_model_path: muse-target-view                    # sf-muse.sh: target_view.py of MODEL_DIR (NVFP4)
   target_backend: sglang
   trust_remote_code: false
   embedding_key: model.language_model.embed_tokens.weight
