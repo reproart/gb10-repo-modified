@@ -158,7 +158,7 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
   ./sf-muse.sh export ~/.cache/gb10-train/dflash2/runs/RUN/<checkpoint> ~/.cache/gb10-train/dflash2/draft-muse-RUN
   ```
 
-  Four things found on the way, each now handled:
+  Five things found on the way, each now handled:
   - **Layer numbering.** SGLang's Muse captures a layer's input; Meta's config numbers layer outputs
     (1 13 25 37 49), and SGLang adds 1 only when it serves the draft. A capture server has no draft,
     so the preset holds the capture ids 2 14 26 38 50 (SpecForge asks for exactly those and checks
@@ -169,6 +169,13 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
     only: its target is the BF16 base (`../../vllm-muse-glimmer/train/dequant.sh`), while the
     capture server runs the NVFP4 checkpoint (the numbers Muse is served with).
   - **Muse caps its logits at 20**, which SpecForge refuses for a bound head: `target_view.py`.
+  - **SGLang 1.0.1 cannot load Muse's NVFP4 embedding** (the first smoke run: `RuntimeError: The
+    size of tensor a (6656) must match the size of tensor b (3328)` in the embedding's
+    weight_loader). The checkpoint lists it as W4A16_NVFP4; 1.0.1 hands its NVFP4 embedding method
+    (dequantize on gather, the same storage) only to "NVFP4" layers and builds this one in BF16.
+    `../../patches/gb10_muse_embed.py` gives it that method; sf-muse.sh enables it for the capture
+    server (`GB10_MUSE_EMBED=1`). capture.log then has "Muse embed: model.embed_tokens is
+    W4A16_NVFP4".
   - **Tokens** (`prepare.py --target muse`, checked with Muse's own tokenizer and template on
     transformers 5.19 and 5.27): the effort's "Reasoning strength: N." in the system turn, the loss
     from after "<|start|>assistant" through "<|eot|>", no end token the model never wrote when cut.

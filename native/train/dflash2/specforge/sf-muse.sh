@@ -21,7 +21,8 @@
 # - The capture server runs Muse's NVFP4 checkpoint (MODEL_DIR: the numbers it serves with),
 #   asked for layers 2 14 26 38 50: SGLang captures layer inputs, Meta's config numbers layer
 #   outputs 1 13 25 37 49 (muse-glimmer-dflash2.yaml). SpecForge asks for the preset's ids and
-#   checks it got them.
+#   checks it got them. It runs with ../../../patches/gb10_muse_embed.py (GB10_MUSE_EMBED=1):
+#   SGLang 1.0.1 hands its NVFP4 embedding method only to "NVFP4" layers, Muse's is W4A16_NVFP4.
 # - SpecForge binds the target's embedding and head, which Muse's NVFP4 checkpoint stores in
 #   NVFP4 (SpecForge takes unquantized weights only), so its target is a view of the BF16 base
 #   (MODEL_BF16_DIR, ../../../vllm-muse-glimmer/train/dequant.sh) without
@@ -136,7 +137,11 @@ case "$cmd" in
     master=("$mm" --enable_http_metadata_server=true --http_metadata_server_host=127.0.0.1 --rpc_port=35551
       --http_metadata_server_port=35880 --metrics_port=35903 --default_kv_lease_ttl=10000)
     # shellcheck disable=SC2206  # the layer ids are words on purpose
-    capture=("$V/bin/python" -m sglang.launch_server --model-path "$MODEL_DIR" --skip-tokenizer-init
+    # GB10_MUSE_EMBED: SGLang 1.0.1 builds Muse's W4A16_NVFP4 embedding in BF16 and cannot load it
+    # (../../../patches/gb10_muse_embed.py)
+    patches="$(cd "$HERE/../../../patches" && pwd)"
+    capture=(env "PYTHONPATH=$patches${PYTHONPATH:+:$PYTHONPATH}" GB10_MUSE_EMBED=1
+      "$V/bin/python" -m sglang.launch_server --model-path "$MODEL_DIR" --skip-tokenizer-init
       --tp-size 1 --host 127.0.0.1 --port 30500
       --enable-return-aux-hidden-states --return-hidden-states-mode full --speculative-algorithm DFLASH
       --return-aux-hidden-state-layer-ids $CAPTURE_LAYERS
