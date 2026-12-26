@@ -8,6 +8,7 @@
 #   ./sf-muse.sh setup                the venv (once; TRAIN_CACHE/specforge-muse-venv-*)
 #   ./sf-muse.sh view                 the target view SpecForge binds (BF16 base, no logit cap)
 #   ./sf-muse.sh convert              Meta's draft -> TRAIN_CACHE/dflash2/muse-canonical, checked
+#                                     (once: again it says so; --force converts again)
 #   ./sf-muse.sh prepare [--check 3]  regen-muse.jsonl -> TRAIN_CACHE/dflash2/train-tokens-muse.jsonl
 #   ./sf-muse.sh plan [overrides]     SpecForge's resolved plan, nothing started
 #   ./sf-muse.sh train [overrides]    the run: RUN=name (default muse-ru-<date>); a smoke run:
