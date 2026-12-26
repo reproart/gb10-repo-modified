@@ -49,6 +49,9 @@ check "capture: both venvs' bin/ on PATH (SGLang's JIT runs a bare ninja), MAX_J
 run JIT_JOBS=6 CUDA_HOME=/opt/cuda-x -- train
 [[ "$(line capture)" == *":/opt/cuda-x/bin:"*" CUDA_HOME=/opt/cuda-x MAX_JOBS=6 "* ]]
 check "capture: CUDA_HOME's bin/ on PATH and passed on, JIT_JOBS as MAX_JOBS" $?
+[[ "$tr_" == "train   env PYTHONPATH=$P"*" GB10_SF_SAVE=1 specforge train "* ]] &&
+  grep -q '"GB10_SF_SAVE") == "1"' "$P/sitecustomize.py" && [ -f "$P/gb10_sf_save.py" ]
+check "trainer: checkpoints without the host copy of the optimizer state (GB10_SF_SAVE=1)" $?
 [[ "$(line master)" == *"mooncake_master"*"--rpc_port=35551"* ]]
 check "store: mooncake_master on 35551" $?
 

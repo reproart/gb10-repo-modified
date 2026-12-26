@@ -103,6 +103,12 @@ if os.environ.get("GB10_MUSE_EMBED") == "1":
 
     gb10_ple_mmap.install_import_hook(gb10_muse_embed.TARGET_MODULE, gb10_muse_embed.apply)
 
+if os.environ.get("GB10_SF_SAVE") == "1":
+    import gb10_ple_mmap
+    import gb10_sf_save
+
+    gb10_ple_mmap.install_import_hook(gb10_sf_save.TARGET_MODULE, gb10_sf_save.apply)
+
 if os.environ.get("GB10_QWEN4_LORA") == "1":
     import gb10_ple_mmap
     import gb10_qwen4
