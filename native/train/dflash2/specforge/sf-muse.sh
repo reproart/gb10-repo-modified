@@ -160,14 +160,22 @@ case "$cmd" in
       --return-aux-hidden-state-layer-ids $CAPTURE_LAYERS
       --chunked-prefill-size -1 --disable-radix-cache --context-length 4103 --max-running-requests 8
       --mem-fraction-static "$CAPTURE_MEM" --kv-cache-dtype bf16)
-    trainer=(specforge train -c "$CONFIG" --role both "${overrides[@]}" "$@")
+    # GB10_SF_SAVE: a checkpoint without SpecForge's host copy of the optimizer state, a second ~33 GB
+    # in the same memory on a GB10 (../../../patches/gb10_sf_save.py; the first smoke run died so)
+    trainer=(env "PYTHONPATH=$patches${PYTHONPATH:+:$PYTHONPATH}" GB10_SF_SAVE=1
+      specforge train -c "$CONFIG" --role both "${overrides[@]}" "$@")
     if [ "$SF_DRY_RUN" = 1 ]; then
       printf 'master  %s\n' "${master[*]}"; printf 'capture %s\n' "${capture[*]}"; printf 'train   %s\n' "${trainer[*]}"
       exit 0
     fi
     export MOONCAKE_LOCAL_HOSTNAME=127.0.0.1 MC_TCP_BIND_ADDRESS=127.0.0.1 MOONCAKE_PROTOCOL=tcp
     pids=()
-    cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; }
+    cleanup() {
+      for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true
+      if [ -s "$L/mem.log" ]; then
+        sort -k3 -n "$L/mem.log" | head -1 | awk -v f="$L/mem.log" '{print "memory  lowest available " $3 " GiB at " $1 " (" f ")"}'
+      fi
+    }
     trap cleanup EXIT INT TERM
     "${master[@]}" > "$L/mooncake.log" 2>&1 &
     pids+=($!)
@@ -185,6 +193,13 @@ case "$cmd" in
     done
     curl -sf http://127.0.0.1:30500/health >/dev/null || { echo "capture server not up after 15 min" >&2; tail -n 30 "$L/capture.log" >&2; exit 1; }
     curl -s http://127.0.0.1:30500/server_info | python -c "import json,sys; s=json.load(sys.stdin).get('internal_states') or [{}]; print('capture', {k: v for k, v in s[0].items() if k.startswith('spec_capture')})"
+    # available memory every 10 s: what a step and a checkpoint leave (the box shares it with the GPU)
+    while :; do
+      awk -v t="$(date +%T)" '/^MemAvailable/ {printf "%s avail %.1f GiB\n", t, $2 / 1048576}' /proc/meminfo
+      sleep 10
+    done > "$L/mem.log" 2>/dev/null &
+    pids+=($!)
+    echo "memory  $L/mem.log every 10 s"
     echo "train   $CONFIG, run $RUN -> $D/runs/$RUN"
     "${trainer[@]}" 2>&1 | tee "$L/train.log"
     ;;

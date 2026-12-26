@@ -164,7 +164,7 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
   ./sf-muse.sh export ~/.cache/gb10-train/dflash2/runs/RUN/<checkpoint> ~/.cache/gb10-train/dflash2/draft-muse-RUN
   ```
 
-  Six things found on the way, each now handled:
+  Seven things found on the way, each now handled:
   - **Layer numbering.** SGLang's Muse captures a layer's input; Meta's config numbers layer outputs
     (1 13 25 37 49), and SGLang adds 1 only when it serves the draft. A capture server has no draft,
     so the preset holds the capture ids 2 14 26 38 50 (SpecForge asks for exactly those and checks
@@ -186,7 +186,13 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
     'model-00001-of-00015.safetensors', which leaves the checkpoint directory"): the view now
     holds the two tables it binds in a file of its own; `./sf-muse.sh view` replaces a view of the
     first version. It reads them from the NVFP4 checkpoint, not the BF16 base (on the Spark
-    that base had lost a shard). The capture server also needed the SGLang venv's `ninja` on PATH for its JIT.
+    that base had lost a shard).
+  - **The first checkpoint ran the box out of memory** (oom-kill of the trainer at its first save):
+    SpecForge copies the optimizer state to the host before torch.save, ~33 GB for a 2.77B draft,
+    and on a GB10 the host is the same memory. `../../patches/gb10_sf_save.py` saves the tensors
+    themselves (torch.save moves them one at a time; the file is the same); sf-muse.sh enables
+    it for the trainer (`GB10_SF_SAVE=1`) and logs available memory every 10 s
+    (`runs/RUN/logs/mem.log`, the lowest printed at the end). The capture server also needed the SGLang venv's `ninja` on PATH for its JIT.
   - **Tokens** (`prepare.py --target muse`, checked with Muse's own tokenizer and template on
     transformers 5.19 and 5.27): the effort's "Reasoning strength: N." in the system turn, the loss
     from after "<|start|>assistant" through "<|eot|>", no end token the model never wrote when cut.

@@ -1747,6 +1747,7 @@ patches/              патчи SGLang, включаются профилями
   gb10_served_aliases   псевдонимы модели в /v1/models (SERVED_ALIASES, по умолчанию qwen)
   gb10_tool_fences      пример вызова инструмента в блоке кода остаётся текстом (TOOL_FENCES, вкл.)
   gb10_muse_embed       эмбеддинг Muse W4A16_NVFP4 на SGLang 1.0.1 (сервер захвата sf-muse.sh)
+  gb10_sf_save          чекпоинт SpecForge без копии состояния оптимизатора в памяти (тренер sf-muse.sh)
   test_gb10_*.py        проверки на CPU: python3 patches/test_gb10_<имя>.py
 bench/                perf.py, longctx.py, profile_decode.py, answers.py, consistency.py
 moe-configs/          настроенные под GB10 конфиги ядер MoE (Ornith)
