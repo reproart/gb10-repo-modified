@@ -141,7 +141,13 @@ case "$cmd" in
     # GB10_MUSE_EMBED: SGLang 1.0.1 builds Muse's W4A16_NVFP4 embedding in BF16 and cannot load it
     # (../../../patches/gb10_muse_embed.py)
     patches="$(cd "$HERE/../../../patches" && pwd)"
-    capture=(env "PYTHONPATH=$patches${PYTHONPATH:+:$PYTHONPATH}" GB10_MUSE_EMBED=1
+    # As serve-sglang.sh: the venvs' bin/ on PATH (SGLang's JIT runs a bare `ninja`, which the SGLang
+    # venv carries), CUDA_HOME for nvcc, MAX_JOBS for ninja's -j (JIT_JOBS, default 2)
+    cuda="${CUDA_HOME:-}"
+    if [ -z "$cuda" ] && [ -x /usr/local/cuda/bin/nvcc ]; then cuda=/usr/local/cuda; fi
+    capture=(env "PATH=$V/bin:$SGLANG_VENV/bin${cuda:+:$cuda/bin}:$PATH" ${cuda:+"CUDA_HOME=$cuda"}
+      "MAX_JOBS=${JIT_JOBS:-${MAX_JOBS:-2}}" PYTHONUNBUFFERED=1
+      "PYTHONPATH=$patches${PYTHONPATH:+:$PYTHONPATH}" GB10_MUSE_EMBED=1
       "$V/bin/python" -m sglang.launch_server --model-path "$MODEL_DIR" --skip-tokenizer-init
       --tp-size 1 --host 127.0.0.1 --port 30500
       --enable-return-aux-hidden-states --return-hidden-states-mode full --speculative-algorithm DFLASH
