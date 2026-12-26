@@ -9,8 +9,12 @@
 # - 16 sequences a step (Qwen4: 32), the store and the trainer share 128 GB with the capture
 #   server;
 # - gradients in BF16 (training.gradient_dtype): no fp32 gradient buffers for 2.77B parameters;
-# - learning rate 2e-4: Qwen4's first fine-tune at 1e-4 moved little (README, ru1: "3e-4 and
-#   two passes" next);
+# - learning rate 6e-5: Qwen4's 2e-4 scaled by width (2048 -> 6656). Adam's step is ~lr per
+#   weight whatever the gradient's size, so the wider the layer the more one step moves its
+#   output: the smoke run at 2e-4 (no warmup in two steps) lost a third of its accepted tokens
+#   in one step (accepted 2.84 -> 1.86, top-16 mass 0.73 -> 0.25, grad norm 2.8 -> 6.4);
+# - two checkpoints kept (max_checkpoints): one is ~38 GB (BF16 weights, FP32 masters, two
+#   Adam moments);
 # - ~80 KB a captured token (6 x 6656 BF16: five taps and the last hidden state), ~140 MB at
 #   ~1,800 tokens; 32 in flight is ~4.5 GB of the store.
 
@@ -51,7 +55,7 @@ training:
   batch_size: 1
   accumulation_steps: 16
   gradient_dtype: bfloat16
-  learning_rate: 0.0002
+  learning_rate: 0.00006
   lr_scheduler: wsd
   lr_scheduler_options:
     decay_ratio: 0.2
@@ -63,6 +67,7 @@ training:
     num_anchors: 512
     selector_stop_gradient: false
   save_interval: 50
+  max_checkpoints: 2
   log_interval: 1
   dist_timeout: 30
   seed: 42

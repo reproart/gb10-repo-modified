@@ -29,8 +29,10 @@
 #   NVFP4 (SpecForge takes unquantized weights only), so its target is a view: those two
 #   tables dequantized to BF16 as SGLang serves them, in one file (SpecForge refuses symlinked
 #   shards), config.json without final_logit_softcapping (target_view.py says why that is safe).
-# - CAPTURE_MEM default 0.25: Muse NVFP4 is ~19 GiB with the vision tower; the trainer of a
-#   2.77B draft needs most of the rest.
+# - CAPTURE_MEM default 0.2 and --language-model-only (no vision tower): Muse NVFP4's text
+#   weights are under 17 GiB and its KV cache is ~53 KB a token (8 x 4103 tokens: ~1.7 GiB);
+#   the trainer of a 2.77B draft needs the rest (the second smoke run, at 0.25, left 0.2 GiB
+#   free at its lowest).
 #
 # Knobs: CAPTURE_MEM, CONFIG (muse-dflash2-ru.yaml), RUN, SGLANG_VENV (the SGLang 1.0.1 venv,
 # default $GB10_WORKDIR/venv-sglang-1.0.1), MODEL_DIR / DRAFT_DIR as in
@@ -44,7 +46,7 @@ TRAIN_CACHE="${TRAIN_CACHE:-$HOME/.cache/gb10-train}"
 GB10_WORKDIR="${GB10_WORKDIR:-$HOME/spark}"
 SGLANG_VENV="${SGLANG_VENV:-$GB10_WORKDIR/venv-sglang-1.0.1}"
 SF_COMMIT="${SF_COMMIT:-daeb05c5538010166febac668a4d0370effa4599}"
-CAPTURE_MEM="${CAPTURE_MEM:-0.25}"
+CAPTURE_MEM="${CAPTURE_MEM:-0.2}"
 CONFIG="${CONFIG:-$HERE/muse-dflash2-ru.yaml}"
 RUN="${RUN:-muse-ru-$(date +%Y%m%d-%H%M)}"
 # SpecForge claims the control path and the consumer's state (SQLite) for one attempt and refuses
@@ -159,6 +161,7 @@ case "$cmd" in
       --enable-return-aux-hidden-states --return-hidden-states-mode full --speculative-algorithm DFLASH
       --return-aux-hidden-state-layer-ids $CAPTURE_LAYERS
       --chunked-prefill-size -1 --disable-radix-cache --context-length 4103 --max-running-requests 8
+      --language-model-only
       --mem-fraction-static "$CAPTURE_MEM" --kv-cache-dtype bf16)
     # GB10_SF_SAVE: a checkpoint without SpecForge's host copy of the optimizer state, a second ~33 GB
     # in the same memory on a GB10 (../../../patches/gb10_sf_save.py; the first smoke run died so)

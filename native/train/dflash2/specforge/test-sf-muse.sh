@@ -33,8 +33,8 @@ run -- train; rc=$?
 cap="$(line capture)"; tr_="$(line train)"
 [ "$rc" = 0 ] && [[ "$cap" == *"--model-path $M "* ]] && [[ "$cap" == *"--return-aux-hidden-state-layer-ids 2 14 26 38 50 "* ]] &&
   [[ "$cap" == *"--enable-return-aux-hidden-states"* ]] && [[ "$cap" == *"--speculative-algorithm DFLASH"* ]] &&
-  [[ "$cap" == *"--mem-fraction-static 0.25 "* ]] && [[ "$cap" == *"--skip-tokenizer-init"* ]]
-check "capture: Muse NVFP4, layers 2 14 26 38 50 (layer inputs = Meta's outputs 1 13 25 37 49), mem 0.25" $?
+  [[ "$cap" == *"--mem-fraction-static 0.2 "* ]] && [[ "$cap" == *"--language-model-only"* ]] && [[ "$cap" == *"--skip-tokenizer-init"* ]]
+check "capture: Muse NVFP4, layers 2 14 26 38 50 (layer inputs = Meta's outputs 1 13 25 37 49), mem 0.2, no vision tower" $?
 [[ "$tr_" == *"specforge train -c $HERE/muse-dflash2-ru.yaml --role both"* ]] &&
   [[ "$tr_" == *"model.target_model_path=$D/muse-target-view "* ]] && [[ "$tr_" == *"draft=$HERE/muse-glimmer-dflash2.yaml "* ]] &&
   [[ "$tr_" == *"initialization.checkpoint=$D/muse-canonical "* ]] && [[ "$tr_" == *"data.prompts_path=$D/train-tokens-muse.jsonl "* ]] &&
