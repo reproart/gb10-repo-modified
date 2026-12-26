@@ -1324,6 +1324,7 @@ patches/       gb10_ple_mmap.py (+ its kernel): Flash-Next's n-gram table read
                gb10_nvfp4_scales.py: per-shard NVFP4 scales on Marlin ·
                gb10_tool_fences.py: tool-call markers in code blocks stay text (qwen3_coder) ·
                gb10_qwen4.py: Qwen4's LoRA dims, the text <image> not an image ·
+               gb10_muse_embed.py: Muse's W4A16_NVFP4 embedding on SGLang 1.0.1 (sf-muse capture) ·
                sitecustomize.py (loads them) · test_*.py (CPU)
 scripts/       00-check-host · 01-install · serve-sglang · install-service · host-tuning (+ test-host-tuning)
                mem-prep (+ test-mem-prep): memory before a start, no copies beside GPU work

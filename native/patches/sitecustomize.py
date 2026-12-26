@@ -97,6 +97,12 @@ if os.environ.get("GB10_ABLATE"):
     gb10_ple_mmap.install_import_hook(gb10_ablate.TARGET_MODULE, gb10_ablate.apply_target)
     gb10_ple_mmap.install_import_hook(gb10_ablate.QWEN3_5_MODULE, gb10_ablate.apply_qwen3_5)
 
+if os.environ.get("GB10_MUSE_EMBED") == "1":
+    import gb10_muse_embed
+    import gb10_ple_mmap
+
+    gb10_ple_mmap.install_import_hook(gb10_muse_embed.TARGET_MODULE, gb10_muse_embed.apply)
+
 if os.environ.get("GB10_QWEN4_LORA") == "1":
     import gb10_ple_mmap
     import gb10_qwen4

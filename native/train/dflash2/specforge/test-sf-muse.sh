@@ -2,7 +2,8 @@
 # sf-muse.sh against stand-ins (no GPU, no SGLang, no SpecForge): a fake SGLang venv, a
 # TRAIN_CACHE with the view, the canonical draft and the tokens, a fake checkpoint. Checks
 # the train commands it would start (SF_DRY_RUN=1): the capture server on the NVFP4
-# checkpoint with layers 2 14 26 38 50 (SGLang's capture ids for Meta's 1 13 25 37 49),
+# checkpoint with layers 2 14 26 38 50 (SGLang's capture ids for Meta's 1 13 25 37 49) and the
+# W4A16_NVFP4 embedding patch (../../../patches/gb10_muse_embed.py),
 # SpecForge's target the BF16 view, the Muse preset and config; the refusals (no SGLang
 # venv, a missing view / draft / tokens, export without its two arguments).
 #   ./test-sf-muse.sh
@@ -38,6 +39,10 @@ check "capture: Muse NVFP4, layers 2 14 26 38 50 (layer inputs = Meta's outputs 
   [[ "$tr_" == *"initialization.checkpoint=$D/muse-canonical "* ]] && [[ "$tr_" == *"data.prompts_path=$D/train-tokens-muse.jsonl "* ]] &&
   [[ "$tr_" == *"output_dir=$D/runs/t "* ]] && [[ "$tr_" == *"run_id=muse-dflash2-t "* ]]
 check "trainer: the Muse config and preset, the BF16 view as target, the converted draft, the Muse tokens" $?
+P="$(cd "$HERE/../../../patches" && pwd)"
+[[ "$cap" == "capture env PYTHONPATH=$P"*" GB10_MUSE_EMBED=1 "*"-m sglang.launch_server "* ]] && [ -f "$P/gb10_muse_embed.py" ] &&
+  grep -q '"GB10_MUSE_EMBED") == "1"' "$P/sitecustomize.py"
+check "capture: the W4A16_NVFP4 embedding patch (GB10_MUSE_EMBED=1, native/patches on PYTHONPATH)" $?
 [[ "$(line master)" == *"mooncake_master"*"--rpc_port=35551"* ]]
 check "store: mooncake_master on 35551" $?
 
