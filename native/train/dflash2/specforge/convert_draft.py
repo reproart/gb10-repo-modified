@@ -32,6 +32,7 @@ import argparse
 import gc
 import hashlib
 import json
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -116,7 +117,12 @@ def main():
     ap.add_argument("--revision", default=None)
     ap.add_argument("--preset", default=None)
     ap.add_argument("--out", required=True, help="new or empty directory for the canonical checkpoint")
+    ap.add_argument("--force", action="store_true", help="convert again over an existing --out (deleted first)")
     a = ap.parse_args()
+    out = Path(a.out)
+    if out.is_dir() and any(out.iterdir()) and not a.force:
+        print(f"{out} is already there (converted before); nothing to do. --force converts it again")
+        return
     a.draft = a.draft or (MUSE_DRAFT if a.muse else DRAFT)
     a.revision = a.revision or (MUSE_REVISION if a.muse else REVISION)
     a.preset = a.preset or str(HERE / ("muse-glimmer-dflash2.yaml" if a.muse else "qwen4-35b-a3b-dflash2.yaml"))
@@ -159,6 +165,9 @@ def main():
     missing, unexpected = model.load_state_dict({back[k]: v for k, v in tensors.items()}, strict=False, assign=True)
     if missing or unexpected:
         raise SystemExit(f"load: missing {missing[:5]}, unexpected {unexpected[:5]}")
+    if out.is_dir() and any(out.iterdir()):  # --force, and the new draft is built: only now
+        shutil.rmtree(out)
+        print(f"removed {out} (--force)")
     save_draft(model, a.out)
     print(f"saved   {a.out} (canonical)")
     want = {k: digest(v) for k, v in tensors.items()}
