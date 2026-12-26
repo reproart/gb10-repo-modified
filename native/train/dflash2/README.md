@@ -141,11 +141,13 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
   `final_logit_softcapping` (Muse caps at 20). Safe to drop for this draft: the served draft does
   not cap (SGLang reads the cap from the draft's own config, and Meta's has none), the DFlash loss
   is cross-entropy on the data's tokens, and the teacher head is used for metrics only. The view
-  holds the two tables SpecForge reads from a target, the embedding and the head, copied from the
-  BF16 base into one `model.safetensors` (~5 GiB; SpecForge refuses shards that resolve outside the
-  checkpoint directory, so symlinked shards do not do), `config.json` with that one field removed,
-  and the tokenizer files as symlinks. `test_target_view.py` checks it with SpecForge's own
-  `TargetWeights`.
+  holds the two tables SpecForge reads from a target, the embedding and the head, dequantized
+  from Muse's NVFP4 checkpoint to BF16 exactly as SGLang's NVFP4 embedding does on gather, in one
+  `model.safetensors` (~5 GiB; SpecForge refuses shards that resolve outside the checkpoint
+  directory, so symlinked shards do not do), `config.json` without the cap and the
+  `quantization_config`, and the tokenizer files as symlinks. The 62 GB BF16 base is not needed.
+  `test_target_view.py` checks the dequantization against SGLang's and the view with SpecForge's
+  own `TargetWeights`.
 
 - **Training, natively on SGLang 1.0.1** (`specforge/sf-muse.sh`; Muse is not in the qwen4 image,
   and 1.0.1 serves Muse, maps its DFlash-2 layers and has the capture plugin's hooks). Its venv is
@@ -154,7 +156,7 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
   ```bash
   cd native/train/dflash2/specforge
   ./sf-muse.sh setup                     # once
-  ./sf-muse.sh view                      # the BF16 base, viewed without the logit cap
+  ./sf-muse.sh view                      # embedding and head in BF16, no logit cap (~5 GiB)
   ./sf-muse.sh convert                   # Meta's draft -> muse-canonical, checked
   ./sf-muse.sh prepare --check 3         # regen-muse.jsonl -> train-tokens-muse.jsonl
   RUN=smoke ./sf-muse.sh train data.max_prompts=32 training.save_interval=1   # a smoke run, the box free
@@ -170,8 +172,8 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
     numbering back for serving (checked: the exported config's shape fields and `dflash_config`
     equal Meta's).
   - **The head and embedding are NVFP4** in Muse's checkpoint, and SpecForge binds unquantized ones
-    only: its target is the BF16 base (`../../vllm-muse-glimmer/train/dequant.sh`), while the
-    capture server runs the NVFP4 checkpoint (the numbers Muse is served with).
+    only: its target is a view with those two dequantized to BF16, while the capture server runs
+    the NVFP4 checkpoint (both the numbers Muse is served with).
   - **Muse caps its logits at 20**, which SpecForge refuses for a bound head: `target_view.py`.
   - **SGLang 1.0.1 cannot load Muse's NVFP4 embedding** (the first smoke run: `RuntimeError: The
     size of tensor a (6656) must match the size of tensor b (3328)` in the embedding's
@@ -182,8 +184,9 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
     W4A16_NVFP4".
   - **SpecForge refuses symlinked shards** (the second smoke run: "maps a tensor to the shard
     'model-00001-of-00015.safetensors', which leaves the checkpoint directory"): the view now
-    copies the two tables it binds instead; `./sf-muse.sh view` replaces a view of the first
-    version. The capture server also needed the SGLang venv's `ninja` on PATH for its JIT.
+    holds the two tables it binds in a file of its own; `./sf-muse.sh view` replaces a view of the
+    first version. It reads them from the NVFP4 checkpoint, not the BF16 base (on the Spark
+    that base had lost a shard). The capture server also needed the SGLang venv's `ninja` on PATH for its JIT.
   - **Tokens** (`prepare.py --target muse`, checked with Muse's own tokenizer and template on
     transformers 5.19 and 5.27): the effort's "Reasoning strength: N." in the system turn, the loss
     from after "<|start|>assistant" through "<|eot|>", no end token the model never wrote when cut.

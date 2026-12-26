@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
 """A view of a target checkpoint for SpecForge: the two tables a DFlash draft binds (the
-token embedding and the head) copied into one model.safetensors, a config.json without the
-logit settings SpecForge refuses for a draft that binds the target's head, and every other
-non-weight file (tokenizer, template, ...) as a symlink.
+token embedding and the head) in BF16 in one model.safetensors, a config.json without the
+logit settings SpecForge refuses for a draft that binds the target's head (and without its
+quantization_config: the view's tensors are not quantized), and every other non-weight file
+(tokenizer, template, ...) as a symlink.
 
-    python target_view.py /models/gb10/Muse-Glimmer-1.5-30B-NVFP4-as-BF16 ~/.cache/gb10-train/dflash2/muse-target-view
+    python target_view.py /models/meta-models/Muse-Glimmer-1.5-30B-NVFP4 ~/.cache/gb10-train/dflash2/muse-target-view
+
+From an NVFP4 checkpoint (Muse's stores both tables as ModelOpt W4A16 NVFP4: E2M1 codes two
+per byte, an FP8 E4M3 scale per 16, an FP32 scale_2) the two are dequantized here, in blocks
+of rows, the way SGLang's NVFP4 embedding does on gather (code x (scale x scale_2), FP32,
+then BF16): the draft binds the numbers the target is served with. An unquantized checkpoint
+(a BF16 base) is copied as is.
 
 Why only two tensors: SpecForge reads nothing else from the target (training/canonical.py:
 TargetWeights.resolve("embed_tokens") for the draft's embedding, resolve("lm_head") for the
@@ -12,7 +19,7 @@ draft's and the teacher's head); the hidden states come from the capture server.
 refuses an index whose shards resolve outside the checkpoint directory
 (checkpoint/layout.py), so symlinked shards do not do (the first smoke run: "maps a tensor
 to the shard 'model-00001-of-00015.safetensors', which leaves the checkpoint directory").
-For Muse that is 2 x 202048 x 6656 BF16, ~5 GiB on disk.
+For Muse that is 2 x 202048 x 6656 BF16, ~5 GiB on disk (the BF16 base's 62 GB are not needed).
 
 Why dropping the logit cap is safe for Muse Glimmer 1.5 (final_logit_softcapping 20 in its
 text config, also written as output_soft_cap_temp): SpecForge accepts a target head only
@@ -37,7 +44,9 @@ import re
 import sys
 from pathlib import Path
 
-DROPPED = ("final_logit_softcapping", "output_soft_cap_temp")
+DROPPED = ("final_logit_softcapping", "output_soft_cap_temp", "quantization_config")
+E2M1 = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
+ROWS = 8192  # rows dequantized at a time: ~0.5 GiB of temporaries at Muse's width
 MARKER = ".gb10-target-view.json"
 WEIGHTS = "model.safetensors"
 WEIGHT_FILE = re.compile(r"\.(safetensors|bin|pt|pth|part)$|\.index\.json$")
@@ -57,6 +66,30 @@ def strip(cfg):
                 if k in section:
                     removed[where + k] = section.pop(k)
     return removed
+
+
+def dequant_nvfp4(packed, scale, scale2, dtype):
+    """ModelOpt NVFP4 [rows, cols / 2] uint8 (low nibble first), [rows, cols / 16] E4M3 scales,
+    an FP32 scale_2 -> [rows, cols] dtype, ROWS rows at a time."""
+    import torch
+
+    rows, half = packed.shape
+    cols = half * 2
+    if scale.dtype == torch.uint8:
+        scale = scale.view(torch.float8_e4m3fn)
+    if tuple(scale.shape) != (rows, cols // 16):
+        sys.exit(f"block scales {tuple(scale.shape)} do not fit weights {rows}x{cols} in blocks of 16")
+    lut = torch.tensor(E2M1, dtype=torch.float32)
+    s2 = scale2.float().reshape(())
+    out = torch.empty(rows, cols, dtype=dtype)
+    for i in range(0, rows, ROWS):
+        p = packed[i:i + ROWS]
+        codes = torch.stack((p & 0x0F, p >> 4), dim=-1).reshape(p.shape[0], cols)
+        mag = lut[(codes & 7).long()]
+        vals = torch.where((codes & 8) != 0, -mag, mag)
+        eff = scale[i:i + ROWS].float() * s2
+        out[i:i + ROWS] = (vals.view(-1, cols // 16, 16) * eff.unsqueeze(-1)).view(-1, cols).to(dtype)
+    return out
 
 
 def tied(cfg):
@@ -103,7 +136,7 @@ def is_old_view(out):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("source", help="the target checkpoint directory (unquantized)")
+    ap.add_argument("source", help="the target checkpoint directory (NVFP4 or unquantized)")
     ap.add_argument("out", help="a new or empty directory for the view (or a view of this script's)")
     a = ap.parse_args()
     src, out = Path(a.source).resolve(), Path(a.out)
@@ -127,17 +160,24 @@ def main():
     files = weight_files(src)
     keys = pick(files, cfg)
 
+    import torch
     from safetensors import safe_open
     from safetensors.torch import save_file
 
+    def get(key):
+        with safe_open(str(files[key]), framework="pt") as h:
+            return h.get_tensor(key)
+
     tensors = {}
     for table, key in keys.items():
-        with safe_open(str(files[key]), framework="pt") as h:
-            t = h.get_tensor(key)
-        if not t.is_floating_point() or t.element_size() < 2:
-            sys.exit(f"{key} is {t.dtype}: the view needs the unquantized base (dequant.sh)")
+        t, how = get(key), "copied"
+        base = key[: -len(".weight")]
+        if t.dtype == torch.uint8 and f"{base}.weight_scale" in files and f"{base}.weight_scale_2" in files:
+            t, how = dequant_nvfp4(t, get(f"{base}.weight_scale"), get(f"{base}.weight_scale_2"), torch.bfloat16), "NVFP4 dequantized"
+        elif not t.is_floating_point() or t.element_size() < 2:
+            sys.exit(f"{key} is {t.dtype} without NVFP4 scales beside it: not a format this view reads")
         tensors[key] = t.contiguous()
-        print(f"        {table:12s} {key} {tuple(t.shape)} {t.dtype}")
+        print(f"        {table:12s} {key} {tuple(t.shape)} {t.dtype} ({how})")
     tmp = out / (WEIGHTS + ".part")
     save_file(tensors, str(tmp), metadata={"format": "pt"})
     del tensors
@@ -148,13 +188,13 @@ def main():
     (out / "config.json").write_text(json.dumps(cfg, indent=2) + "\n")
     n = 0
     for f in sorted(src.iterdir()):
-        if f.name == "config.json" or f.name.startswith(".") or WEIGHT_FILE.search(f.name):
+        if f.name in ("config.json", "hf_quant_config.json") or f.name.startswith(".") or WEIGHT_FILE.search(f.name):
             continue
         os.symlink(f, out / f.name)
         n += 1
     (out / MARKER).write_text(json.dumps({"source": str(src), "tensors": list(keys.values())}, indent=2) + "\n")
     print(f"view    {out}: {WEIGHTS} with {len(keys)} tensors ({size / 2**30:.1f} GiB), "
-          f"config.json without {removed or 'nothing (already neutral)'}, {n} other files linked from {src}")
+          f"config.json without {', '.join(removed) or 'nothing (already neutral)'}, {n} other files linked from {src}")
 
 
 if __name__ == "__main__":
