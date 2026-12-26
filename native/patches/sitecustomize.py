@@ -108,6 +108,7 @@ if os.environ.get("GB10_SF_SAVE") == "1":
     import gb10_sf_save
 
     gb10_ple_mmap.install_import_hook(gb10_sf_save.TARGET_MODULE, gb10_sf_save.apply)
+    gb10_ple_mmap.install_import_hook(gb10_sf_save.CONTROLLER_MODULE, gb10_sf_save.apply_controller)
 
 if os.environ.get("GB10_QWEN4_LORA") == "1":
     import gb10_ple_mmap

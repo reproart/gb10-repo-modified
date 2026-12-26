@@ -18,6 +18,12 @@ detached tensors themselves (no .cpu().clone()); the file is the same (a
 checkpoint saved from CUDA tensors loads with SpecForge's map_location="cpu"
 for export, onto the GPU for resume), the peak is one tensor instead of all.
 
+Second, around every checkpoint (TrainerController.save_checkpoint) the CUDA
+caching allocator's free blocks go back to the system (gc, empty_cache): they
+grow with the longest sequences a run has seen, and on a GB10 they are host
+memory the save's gathers need. The full run's end-of-run save, after three
+steps, left 0.2 GiB available where the one-step smoke run's left 10.5 GiB.
+
 The method is rebuilt from the installed SpecForge's own source with only those
 two expressions changed; if either is missing (another SpecForge), it logs a
 warning and leaves the method alone. Enabled by GB10_SF_SAVE=1
@@ -27,6 +33,8 @@ SpecForge is MIT-licensed (sgl-project); nothing of it is copied here.
 
 from __future__ import annotations
 
+import functools
+import gc
 import inspect
 import logging
 import textwrap
@@ -34,6 +42,8 @@ import textwrap
 logger = logging.getLogger("gb10_sf_save")
 
 TARGET_MODULE = "specforge.training.backend"
+CONTROLLER_MODULE = "specforge.training.controller"
+CONTROLLER_CLASS = "TrainerController"
 METHOD = "_torch_optimizer_state_dict"
 REPLACE = (
     ("local_tensor(value).detach().cpu().clone()", "local_tensor(value).detach()"),
@@ -78,3 +88,40 @@ def apply(mod) -> None:
     setattr(cls, METHOD, patched)
     logger.warning("gb10_sf_save: %s.%s saves the optimizer state without a host copy",
                    cls.__name__, METHOD)
+
+
+def release_cached() -> float:
+    """Collect garbage and hand the CUDA allocator's free blocks back; GiB released."""
+    gc.collect()
+    try:
+        import torch
+    except ImportError:
+        return 0.0
+    if not torch.cuda.is_available():
+        return 0.0
+    before = torch.cuda.memory_reserved()
+    torch.cuda.empty_cache()
+    return (before - torch.cuda.memory_reserved()) / 2**30
+
+
+def apply_controller(mod) -> None:
+    cls = getattr(mod, CONTROLLER_CLASS, None)
+    fn = vars(cls).get("save_checkpoint") if isinstance(cls, type) else None
+    if fn is None:
+        logger.warning("gb10_sf_save: %s.%s.save_checkpoint not found; cache not released at saves",
+                       mod.__name__, CONTROLLER_CLASS)
+        return
+    if getattr(fn, "_gb10_sf_save", False):
+        return
+
+    @functools.wraps(fn)
+    def save_checkpoint(self, *args, **kwargs):
+        freed = release_cached()
+        logger.warning("gb10_sf_save: %.1f GiB of cached CUDA blocks released before the checkpoint", freed)
+        try:
+            return fn(self, *args, **kwargs)
+        finally:
+            release_cached()
+
+    save_checkpoint._gb10_sf_save = True
+    cls.save_checkpoint = save_checkpoint

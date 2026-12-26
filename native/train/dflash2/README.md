@@ -192,7 +192,9 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
     and on a GB10 the host is the same memory. `../../patches/gb10_sf_save.py` saves the tensors
     themselves (torch.save moves them one at a time; the file is the same); sf-muse.sh enables
     it for the trainer (`GB10_SF_SAVE=1`) and logs available memory every 10 s
-    (`runs/RUN/logs/mem.log`, the lowest printed at the end). The capture server also needed the SGLang venv's `ninja` on PATH for its JIT.
+    (`runs/RUN/logs/mem.log`, the lowest printed at the end). It also hands the CUDA allocator's
+    cached blocks back before and after every checkpoint: they grow with the longest sequences
+    seen, and an end-of-run save after three steps left 0.2 GiB where a one-step run's left 10.5. The capture server also needed the SGLang venv's `ninja` on PATH for its JIT.
   - **Tokens** (`prepare.py --target muse`, checked with Muse's own tokenizer and template on
     transformers 5.19 and 5.27): the effort's "Reasoning strength: N." in the system turn, the loss
     from after "<|start|>assistant" through "<|eot|>", no end token the model never wrote when cut.
