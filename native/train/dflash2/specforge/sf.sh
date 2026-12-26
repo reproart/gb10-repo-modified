@@ -30,6 +30,10 @@ SF_COMMIT="${SF_COMMIT:-daeb05c5538010166febac668a4d0370effa4599}"
 CAPTURE_MEM="${CAPTURE_MEM:-0.60}"
 CONFIG="${CONFIG:-$HERE/qwen4-dflash2-ru.yaml}"
 RUN="${RUN:-ru-$(date +%Y%m%d-%H%M)}"
+# SpecForge claims the control path and the consumer's state (SQLite) for one attempt and refuses
+# them again ("has artifacts from an existing attempt"): each start gets its own; checkpoints
+# (output_dir, resumable) and the data cache stay the run's
+ATTEMPT="${ATTEMPT:-$(date +%Y%m%d-%H%M%S)}"
 D="$TRAIN_CACHE/dflash2"
 [ $# -ge 1 ] || { sed -n "2,24p" "$0" >&2; exit 2; }
 cmd="$1"; shift
@@ -99,8 +103,8 @@ cd "$HERE"
 overrides=(model.target_model_path=$MODEL_DIR draft=$HERE/qwen4-35b-a3b-dflash2.yaml
   initialization.checkpoint=$D/radixark-canonical data.prompts_path=$D/train-tokens.jsonl
   output_dir=$D/runs/$RUN data.cache_dir=$D/runs/$RUN/cache run_id=qwen4-dflash2-$RUN
-  deployment.disaggregated.control_dir=$D/runs/$RUN/control
-  deployment.disaggregated.consumer_state_dir=$D/runs/$RUN/consumer-state)
+  deployment.disaggregated.control_dir=$D/runs/$RUN/attempt-$ATTEMPT/control
+  deployment.disaggregated.consumer_state_dir=$D/runs/$RUN/attempt-$ATTEMPT/consumer-state)
 case "$CMD" in
   setup) ;;
   shell) exec bash ;;

@@ -47,6 +47,10 @@ SF_COMMIT="${SF_COMMIT:-daeb05c5538010166febac668a4d0370effa4599}"
 CAPTURE_MEM="${CAPTURE_MEM:-0.25}"
 CONFIG="${CONFIG:-$HERE/muse-dflash2-ru.yaml}"
 RUN="${RUN:-muse-ru-$(date +%Y%m%d-%H%M)}"
+# SpecForge claims the control path and the consumer's state (SQLite) for one attempt and refuses
+# them again ("has artifacts from an existing attempt"): each start gets its own; checkpoints
+# (output_dir, resumable) and the data cache stay the run's
+ATTEMPT="${ATTEMPT:-$(date +%Y%m%d-%H%M%S)}"
 SF_DRY_RUN="${SF_DRY_RUN:-0}"
 CAPTURE_LAYERS="2 14 26 38 50"
 D="$TRAIN_CACHE/dflash2"
@@ -98,8 +102,8 @@ EOF
 overrides=(model.target_model_path="$VIEW" draft="$HERE/muse-glimmer-dflash2.yaml"
   initialization.checkpoint="$CANON" data.prompts_path="$TOKENS"
   output_dir="$D/runs/$RUN" data.cache_dir="$D/runs/$RUN/cache" run_id="muse-dflash2-$RUN"
-  deployment.disaggregated.control_dir="$D/runs/$RUN/control"
-  deployment.disaggregated.consumer_state_dir="$D/runs/$RUN/consumer-state")
+  deployment.disaggregated.control_dir="$D/runs/$RUN/attempt-$ATTEMPT/control"
+  deployment.disaggregated.consumer_state_dir="$D/runs/$RUN/attempt-$ATTEMPT/consumer-state")
 
 if [ "$cmd" != setup ] && [ "$SF_DRY_RUN" != 1 ]; then setup; fi
 export PATH="$V/bin:$PATH" VIRTUAL_ENV="$V" PYTHONUNBUFFERED=1 HF_HOME="${HF_HOME:-$TRAIN_CACHE/hf}"
