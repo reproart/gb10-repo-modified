@@ -17,6 +17,7 @@ check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fa
 
 SV="$T/venv-sglang"; mkdir -p "$SV/bin"; ln -s "$(command -v python3)" "$SV/bin/python"
 TC="$T/cache"; D="$TC/dflash2"; mkdir -p "$D/muse-target-view" "$D/muse-canonical"; echo '{}' > "$D/train-tokens-muse.jsonl"
+: > "$D/muse-target-view/model.safetensors"
 M="$T/muse-nvfp4"; B="$T/muse-bf16"; mkdir -p "$M" "$B"; echo '{"model_type": "muse_glimmer"}' > "$M/config.json"
 
 run() {  # run [VAR=value ...] -- args: sf-muse.sh with the stand-ins; output in $T/out
@@ -77,6 +78,13 @@ python3 -c "import os, sys; os.remove(sys.argv[1])" "$D/train-tokens-muse.jsonl"
 run -- train; rc=$?
 [ "$rc" != 0 ] && grep -q "sf-muse.sh prepare" "$T/out"
 check "refuses train without the tokens (says to prepare)" $?
+
+echo "{}" > "$D/train-tokens-muse.jsonl"
+mv "$D/muse-target-view/model.safetensors" "$T/w"; ln -s "$T/w" "$D/muse-target-view/model.safetensors"
+run -- train; rc=$?
+[ "$rc" != 0 ] && grep -q "old view: ./sf-muse.sh view" "$T/out"
+check "refuses train on an old view (symlinked weights, which SpecForge refuses)" $?
+rm "$D/muse-target-view/model.safetensors"; mv "$T/w" "$D/muse-target-view/model.safetensors"
 
 run -- export onlyone; rc=$?
 [ "$rc" = 2 ] && grep -q "usage" "$T/out"

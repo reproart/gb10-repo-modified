@@ -6,7 +6,8 @@
 # Mooncake go in a venv of their own on top of it. The plan: ../../../docs/muse-plan.md §2.
 #
 #   ./sf-muse.sh setup                the venv (once; TRAIN_CACHE/specforge-muse-venv-*)
-#   ./sf-muse.sh view                 the target view SpecForge binds (BF16 base, no logit cap)
+#   ./sf-muse.sh view                 the target view SpecForge binds (embedding and head of the
+#                                     BF16 base, no logit cap; ~5 GiB)
 #   ./sf-muse.sh convert              Meta's draft -> TRAIN_CACHE/dflash2/muse-canonical, checked
 #                                     (once: again it says so; --force converts again)
 #   ./sf-muse.sh prepare [--check 3]  regen-muse.jsonl -> TRAIN_CACHE/dflash2/train-tokens-muse.jsonl
@@ -53,7 +54,7 @@ V="$TRAIN_CACHE/specforge-muse-venv-${SF_COMMIT:0:8}"
 VIEW="$D/muse-target-view"
 CANON="$D/muse-canonical"
 TOKENS="$D/train-tokens-muse.jsonl"
-[ $# -ge 1 ] || { sed -n "2,20p" "$0" >&2; exit 2; }
+[ $# -ge 1 ] || { sed -n "2,21p" "$0" >&2; exit 2; }
 cmd="$1"; shift
 mkdir -p "$D/runs"
 
@@ -108,8 +109,7 @@ case "$cmd" in
   shell) exec bash ;;
   view)
     [ -f "$MODEL_BF16_DIR/config.json" ] || { echo "no BF16 base at $MODEL_BF16_DIR: ../../../vllm-muse-glimmer/train/dequant.sh" >&2; exit 1; }
-    [ -d "$VIEW" ] && { echo "view    $VIEW exists"; exit 0; }
-    exec python target_view.py "$MODEL_BF16_DIR" "$VIEW" ;;
+    exec python target_view.py "$MODEL_BF16_DIR" "$VIEW" ;;  # says so when the view is current
   convert)
     [ -d "$VIEW" ] || { echo "no $VIEW: ./sf-muse.sh view" >&2; exit 1; }
     [ -f "$DRAFT_DIR/config.json" ] || { echo "no draft at $DRAFT_DIR: ../../../vllm-muse-glimmer/fetch.sh" >&2; exit 1; }
@@ -120,9 +120,11 @@ case "$cmd" in
     exec python muse_export.py "$1" "$2" --meta-config "$DRAFT_DIR/config.json" ;;
   metrics) D="$D" exec python metrics.py "$@" ;;
   train)
-    for need in "$VIEW:./sf-muse.sh view" "$CANON:./sf-muse.sh convert" "$TOKENS:./sf-muse.sh prepare"; do
+    for need in "$VIEW/model.safetensors:./sf-muse.sh view" "$CANON:./sf-muse.sh convert" "$TOKENS:./sf-muse.sh prepare"; do
       [ -e "${need%%:*}" ] || { echo "no ${need%%:*}: ${need#*:}" >&2; exit 1; }
     done
+    # a view of the first version (all shards symlinked, which SpecForge refuses) is rebuilt by view
+    [ -L "$VIEW/model.safetensors" ] && { echo "$VIEW is an old view: ./sf-muse.sh view" >&2; exit 1; }
     [ -f "$MODEL_DIR/config.json" ] || { echo "no checkpoint at $MODEL_DIR" >&2; exit 1; }
     if [ "$SF_DRY_RUN" != 1 ]; then
       for c in $(docker ps --format '{{.Names}}' 2>/dev/null); do

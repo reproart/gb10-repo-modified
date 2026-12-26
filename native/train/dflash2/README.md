@@ -141,7 +141,11 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
   `final_logit_softcapping` (Muse caps at 20). Safe to drop for this draft: the served draft does
   not cap (SGLang reads the cap from the draft's own config, and Meta's has none), the DFlash loss
   is cross-entropy on the data's tokens, and the teacher head is used for metrics only. The view
-  is a directory of symlinks to the target with that one field removed from `config.json`.
+  holds the two tables SpecForge reads from a target, the embedding and the head, copied from the
+  BF16 base into one `model.safetensors` (~5 GiB; SpecForge refuses shards that resolve outside the
+  checkpoint directory, so symlinked shards do not do), `config.json` with that one field removed,
+  and the tokenizer files as symlinks. `test_target_view.py` checks it with SpecForge's own
+  `TargetWeights`.
 
 - **Training, natively on SGLang 1.0.1** (`specforge/sf-muse.sh`; Muse is not in the qwen4 image,
   and 1.0.1 serves Muse, maps its DFlash-2 layers and has the capture plugin's hooks). Its venv is
@@ -158,7 +162,7 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
   ./sf-muse.sh export ~/.cache/gb10-train/dflash2/runs/RUN/<checkpoint> ~/.cache/gb10-train/dflash2/draft-muse-RUN
   ```
 
-  Five things found on the way, each now handled:
+  Six things found on the way, each now handled:
   - **Layer numbering.** SGLang's Muse captures a layer's input; Meta's config numbers layer outputs
     (1 13 25 37 49), and SGLang adds 1 only when it serves the draft. A capture server has no draft,
     so the preset holds the capture ids 2 14 26 38 50 (SpecForge asks for exactly those and checks
@@ -176,6 +180,10 @@ python3 regenerate.py --parallel 96                 # the night run; rerun to co
     `../../patches/gb10_muse_embed.py` gives it that method; sf-muse.sh enables it for the capture
     server (`GB10_MUSE_EMBED=1`). capture.log then has "Muse embed: model.embed_tokens is
     W4A16_NVFP4".
+  - **SpecForge refuses symlinked shards** (the second smoke run: "maps a tensor to the shard
+    'model-00001-of-00015.safetensors', which leaves the checkpoint directory"): the view now
+    copies the two tables it binds instead; `./sf-muse.sh view` replaces a view of the first
+    version. The capture server also needed the SGLang venv's `ninja` on PATH for its JIT.
   - **Tokens** (`prepare.py --target muse`, checked with Muse's own tokenizer and template on
     transformers 5.19 and 5.27): the effort's "Reasoning strength: N." in the system turn, the loss
     from after "<|start|>assistant" through "<|eot|>", no end token the model never wrote when cut.
