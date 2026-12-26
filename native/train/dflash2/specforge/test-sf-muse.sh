@@ -52,6 +52,14 @@ check "capture: CUDA_HOME's bin/ on PATH and passed on, JIT_JOBS as MAX_JOBS" $?
 [[ "$(line master)" == *"mooncake_master"*"--rpc_port=35551"* ]]
 check "store: mooncake_master on 35551" $?
 
+run ATTEMPT=a1 -- train
+[[ "$(line train)" == *"control_dir=$D/runs/t/attempt-a1/control "* ]] &&
+  [[ "$(line train)" == *"consumer_state_dir=$D/runs/t/attempt-a1/consumer-state"* ]] &&
+  [[ "$(line train)" == *"output_dir=$D/runs/t "* ]] && [[ "$(line train)" == *"data.cache_dir=$D/runs/t/cache "* ]]
+check "trainer: control and consumer state per attempt (SpecForge refuses a reused one), checkpoints per run" $?
+run -- train; [[ "$(line train)" =~ control_dir=$D/runs/t/attempt-[0-9]{8}-[0-9]{6}/control ]]
+check "trainer: a fresh attempt directory by default" $?
+
 run CAPTURE_MEM=0.3 -- train data.max_prompts=32; [[ "$(line capture)" == *"--mem-fraction-static 0.3 "* ]] && [[ "$(line train)" == *" data.max_prompts=32" ]]
 check "CAPTURE_MEM and trailing overrides pass through" $?
 
