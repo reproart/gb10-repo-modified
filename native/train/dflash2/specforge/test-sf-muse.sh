@@ -40,9 +40,14 @@ check "capture: Muse NVFP4, layers 2 14 26 38 50 (layer inputs = Meta's outputs 
   [[ "$tr_" == *"output_dir=$D/runs/t "* ]] && [[ "$tr_" == *"run_id=muse-dflash2-t "* ]]
 check "trainer: the Muse config and preset, the BF16 view as target, the converted draft, the Muse tokens" $?
 P="$(cd "$HERE/../../../patches" && pwd)"
-[[ "$cap" == "capture env PYTHONPATH=$P"*" GB10_MUSE_EMBED=1 "*"-m sglang.launch_server "* ]] && [ -f "$P/gb10_muse_embed.py" ] &&
+[[ "$cap" == "capture env "*" PYTHONPATH=$P"*" GB10_MUSE_EMBED=1 "*"-m sglang.launch_server "* ]] && [ -f "$P/gb10_muse_embed.py" ] &&
   grep -q '"GB10_MUSE_EMBED") == "1"' "$P/sitecustomize.py"
 check "capture: the W4A16_NVFP4 embedding patch (GB10_MUSE_EMBED=1, native/patches on PYTHONPATH)" $?
+[[ "$cap" == "capture env PATH=$TC/specforge-muse-venv-"*"/bin:$SV/bin:"*" MAX_JOBS=2 "* ]]
+check "capture: both venvs' bin/ on PATH (SGLang's JIT runs a bare ninja), MAX_JOBS 2" $?
+run JIT_JOBS=6 CUDA_HOME=/opt/cuda-x -- train
+[[ "$(line capture)" == *":/opt/cuda-x/bin:"*" CUDA_HOME=/opt/cuda-x MAX_JOBS=6 "* ]]
+check "capture: CUDA_HOME's bin/ on PATH and passed on, JIT_JOBS as MAX_JOBS" $?
 [[ "$(line master)" == *"mooncake_master"*"--rpc_port=35551"* ]]
 check "store: mooncake_master on 35551" $?
 
