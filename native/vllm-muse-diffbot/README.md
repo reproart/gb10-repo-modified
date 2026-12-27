@@ -116,22 +116,30 @@ Meta's on code and the same on Russian (`lora_check`, effort high, one stream):
 The drafter is made for their stack: the stock-vLLM run above measures it out of place.
 
 The two stacks side by side (`../bench/perf.py`, 2026-12-27, one Spark, each server freshly
-started; ours is `../vllm-muse-glimmer` with Meta's drafter and the default LoRA loaded):
+started; ours is `../vllm-muse-glimmer` with Meta's drafter and the default LoRA loaded). The
+middle column is Diffbot's stack started with `LORAS=hooks=...`, measured on the base model: what
+LoRA mode (their fused prompt kernels off, vLLM's LoRA layers in) costs every request; the
+adapter's own requests run the same kernels.
 
-| | Diffbot's stack | `../vllm-muse-glimmer` | |
-|---|---|---|---|
-| Decode, code, one stream | **58.6 tok/s** (4.80 a step) | 52.8 (4.42) | +11% |
-| Decode, "Russian" prose, one stream | **45.4** (3.71) | 34.0 (2.81) | +34% |
-| Decode, English prose, one stream | **49.0** (4.02) | 33.1 (2.78) | +48% |
-| Aggregate, 4 streams | **183** | 152 | +20% |
-| Aggregate, 8 streams | 188 | **253** | -26% |
-| Aggregate, 16 streams | 190 | **361** | -48% |
-| Aggregate, 32 streams | 196 (queued: 16 at a time) | **456** | -57% |
-| Prefill, 8K | **3,902 tok/s** | 2,254 | 1.7x |
-| Prefill, 32K | **4,168** (TTFT 7.8 s) | 2,147 (15.3 s) | 1.9x |
-| Prefill, 100K | **3,745** (TTFT 27 s) | 1,782 (57 s) | 2.1x |
-| One stream's decode during a 32K prefill | **11.0 tok/s**, longest pause 1.2 s | 1.4, 4.1 s | |
-| TTFT, short prompt | 278 ms | 264 ms | |
+| | Diffbot's stack | the same, `LORAS` | `../vllm-muse-glimmer` | Diffbot / ours |
+|---|---|---|---|---|
+| Decode, code, one stream | **58.6 tok/s** (4.80 a step) | 58.3 (5.05) | 52.8 (4.42) | +11% |
+| Decode, "Russian" prose, one stream | **45.4** (3.71) | 45.1 (3.91) | 34.0 (2.81) | +34% |
+| Decode, English prose, one stream | **49.0** (4.02) | 45.3 (3.96) | 33.1 (2.78) | +48% |
+| Aggregate, 4 streams | **183** | 163 | 152 | +20% |
+| Aggregate, 8 streams | 188 | 170 | **253** | -26% |
+| Aggregate, 16 streams | 190 | 188 | **361** | -48% |
+| Aggregate, 32 streams | 196 (queued: 16 at a time) | 191 | **456** | -57% |
+| Prefill, 8K | **3,902 tok/s** | 3,075 | 2,254 | 1.7x |
+| Prefill, 32K | **4,168** (TTFT 7.8 s) | 3,204 (10.2 s) | 2,147 (15.3 s) | 1.9x |
+| Prefill, 100K | **3,745** (TTFT 27 s) | 2,932 (35 s) | 1,782 (57 s) | 2.1x |
+| One stream's decode during a 32K prefill | **11.0 tok/s**, longest pause 1.2 s | 6.1, 1.4 s | 1.4, 4.1 s | |
+| TTFT, short prompt | 278 ms | 286 ms | 264 ms | |
+
+**LoRA mode costs Diffbot's stack ~22% of its prefill and ~11% at 4 streams; single-stream decode
+stays.** It still prefills 1.4-1.6x faster than `../vllm-muse-glimmer` and decodes 10-37% faster
+at one stream. The `LORAS` run reached the GPU's thermal limit within 2 °C on the 100K prompt and
+at 32 streams (clock 2,262-2,392 MHz against ~2,480), so its last rows may be a little low.
 
 **What it means:**
 - **One to four sessions, long prompts (agents, coding, long documents):** Diffbot's stack is
@@ -165,8 +173,7 @@ started; ours is `../vllm-muse-glimmer` with Meta's drafter and the default LoRA
   | `G15_DOWN_WIDE=0` | wide down kernel | needs `G15_SILU_FP4` |
 
   The two precisions themselves stay: they run inside the base layer's own forward, and vLLM adds
-  the LoRA on top. Prompts get slower than their figures (not measured yet); decode should not
-  change much.
+  the LoRA on top. Prompts get ~22% slower, decode does not change (the table above).
 
   **The hooks adapter works here** (2026-12-27,
   `LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh`):
