@@ -383,6 +383,15 @@ def report(path, top, questions):
     data = json.loads(Path(path).read_text())
     recs = data["records"]
     qs = {q["id"]: q for q in read_jsonl(questions)}
+    # a miss the current verify.py accepts (it learned more ways to write an answer since the eval ran)
+    rescored = 0
+    for r in recs:
+        q = qs.get(r["id"])
+        if not r["correct"] and q and r.get("answer") and passes(r["answer"], q["answers"]):
+            r["correct"], r["rescored"] = True, True
+            rescored += 1
+    if rescored:
+        print(f"   ({rescored} misses pass the current verify.py: counted right below)")
     print_summary(summarize(recs, {k: data["summary"].get(k) for k in ("model", "arm", "n")}))
 
     def show(title, sel):
