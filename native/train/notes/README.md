@@ -14,11 +14,12 @@ adapter works in either.
 |---|---|
 | Protocol: `search_notes` (meaning + words, exact text, tags) and `read_note`, the system block | done (`protocol.py`, `PROTOCOL.md`) |
 | The library: the copy of the folder, Hermes' chunks / hybrid search / authorship, exact search, tags | done (`library.py`, `hermes_search.py`, `potion.py`; `test_library.py`, 28 checks) |
-| Hermes: the protocol's tools, the learn button, the copy on the Spark | done in `reproart/hermes-agent`, branch `claude/notes-learn-button` (not merged, not tried in the app yet) |
+| Hermes: the protocol's tools, the learn button, the copy on the Spark | done in `reproart/hermes-agent` `main` (3f680ef7; not tried in the app yet) |
 | Rebox: the same | not yet |
 | Questions from the selected notes (Muse writes them, the answer keys are words of the note) | done (`questions.py`) |
 | Collection and eval: `../hooks/collect.py --kb notes` with this library and protocol | done (`test_pipeline_stub.py`, 18 checks on a stand-in server) |
-| First run on the real library (2026-12-27: 300 notes, 4,966 chunks, 12 folders, no `#learn` yet) | next |
+| First run on the real library: questions, the stock model's baseline | done (below) |
+| Collection, training, the adapter's eval | next |
 | Training and serving: as `hooks` (`../../vllm-muse-glimmer/train/sft.sh`, `LORAS=notes=...` on either Muse server) | after |
 
 ## Use
@@ -53,6 +54,32 @@ Settings, from the environment:
 | `NOTES_LEARN_TAG` | `learn` | the tag that marks the notes questions are made from |
 | `NOTES_DATA` | `~/.cache/gb10-train/notes/data` | questions, collection logs, examples, evals |
 | `GB10_POTION_DIR` | `~/.cache/gb10-train/models/potion-multilingual-128M` | the embedding model |
+
+## First run (2026-12-27)
+
+The library: 300 notes, 4,966 chunks, 12 folders, no `#learn` yet, so `--select all`.
+
+**Questions** (`questions.py make --select all`, 11 min on Muse): 499 windows of 208 notes gave 589 questions.
+17 were dropped: 12 keys not in the note, 4 questions that held their answer, 1 key too long.
+- train: 411 (202 explicit, 209 implicit; 183 Russian, 228 English; 53 with a counterfactual edit) and 94 general;
+- eval: 178 (113 from the 42 held-out notes) and 26 general.
+
+**The stock model with the tools and the system block** (`collect.py eval --kb notes`, 33 min):
+
+| | |
+|---|---|
+| accuracy, notes | 91.6% (explicit 92.2%, implicit 90.9%; seen notes 93.8%, unseen 90.3%) |
+| accuracy, general | 100% |
+| searched: personal questions | 100% (169 + 9) |
+| searched: general knowledge | **19%** (5 of 26) |
+| calls per search | **2.85** |
+| counterfactual: new value only / both / old only / neither | 80% / 13% / 0% / 7% |
+
+The block alone already makes Muse look in the notes for every personal question, implicit ones too: the
+part the repository pilot needed the adapter for. What is left is the other side and the cost. It searched 5
+general questions, and it makes almost three calls a question: on the repository with no block, the stock model
+made 1.2-1.5. That is the adapter's job here: skip general knowledge, search once, read only when the found part
+is not enough, and keep the accuracy.
 
 ## Design
 

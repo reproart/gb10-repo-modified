@@ -93,7 +93,7 @@ An unknown id gives `{"error": "No note 'x': use an id from search_notes."}`.
 
 Where the clients stand (2026-12-27):
 
-| | Hermes (`reproart/hermes-agent`, branch `claude/notes-learn-button`) | Rebox |
+| | Hermes (`reproart/hermes-agent`, `main` since 3f680ef7) | Rebox |
 |---|---|---|
 | The tools and the block | `plugins/semantic_search/notes_protocol.py`, on with `semantic_search.notes_protocol: true`; checked identical to `protocol.py` | not yet (its own `search_notes` / `read_note` take other arguments) |
 | The learn button | the note reader: questions proposed, approved, saved in `.learn/` | not yet |
