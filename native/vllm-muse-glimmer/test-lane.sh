@@ -80,6 +80,18 @@ run DRAFT=off; [ -f "$T/cmd" ] && ! has --speculative-config && ! has "$D:$D:ro"
 run SPEC_SCHEDULE=; [ "$(after --speculative-config)" = "{\"method\":\"dflash\",\"model\":\"$D\",\"num_speculative_tokens\":15}" ]
 check "SPEC_SCHEDULE=: a fixed draft count" $?
 
+run DRAFTER=diffbot
+[ "$(after --speculative-config)" = "{\"method\":\"dflash\",\"model\":\"$D\",\"num_speculative_tokens\":23,\"num_speculative_tokens_per_batch_size\":[[1,1,23],[2,3,15],[4,15,7],[16,31,3],[32,64,2]]}" ] &&
+  grep -q "drafter dflash diffbot (23" "$T/out"
+check "DRAFTER=diffbot: 23 drafts for one request, then the usual steps down" $?
+run DRAFTER=diffbot DRAFT_DIR= DIFFBOT_DIR="$T/diffbot"; rc=$?
+[ "$rc" = 1 ] && grep -q "no drafter at $T/diffbot/drafter: .*fetch.sh diffbot" "$T/out"
+check "DRAFTER=diffbot without its drafter: points to fetch.sh diffbot" $?
+mkdir -p "$T/diffbot/drafter"; echo '{}' > "$T/diffbot/drafter/config.json"
+run DRAFTER=diffbot DRAFT_DIR= DIFFBOT_DIR="$T/diffbot"
+[[ "$(after --speculative-config)" == *"\"model\":\"$T/diffbot/drafter\""* ]] && has "$T/diffbot/drafter:$T/diffbot/drafter:ro"
+check "DRAFTER=diffbot: its drafter/ folder, mounted read-only" $?
+
 run DRAFT_SAMPLE=probabilistic:0.65 SPEC_SCHEDULE=
 [ "$(after --speculative-config)" = "{\"method\":\"dflash\",\"model\":\"$D\",\"num_speculative_tokens\":15,\"draft_sample_method\":\"probabilistic\",\"draft_temperature_scale\":0.65}" ]
 check "DRAFT_SAMPLE=probabilistic:0.65: sampled drafts, scaled temperature" $?

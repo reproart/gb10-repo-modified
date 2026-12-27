@@ -4,6 +4,8 @@
 #
 #   ./fetch.sh               all three
 #   ./fetch.sh lora          the adapter only (also: model, draft)
+#   ./fetch.sh diffbot       Diffbot's drafter (drafter/ of diffbot/Muse-Glimmer-1.5-30B, 1.9 GB;
+#                            DRAFTER=diffbot ./serve.sh)
 # HF_TOKEN in the environment if the Hub asks for one.
 set -euo pipefail
 
@@ -21,9 +23,12 @@ for w in "${want[@]}"; do
     model) repo=$MODEL_REPO rev=$MODEL_REVISION dir=$MODEL_DIR ;;
     draft) repo=$DRAFT_REPO rev=$DRAFT_REVISION dir=$DRAFT_DIR ;;
     lora)  repo=$LORA_REPO  rev=$LORA_REVISION  dir=$LORA_DIR ;;
-    *) echo "what to fetch: model, draft or lora, not '$w'" >&2; exit 2 ;;
+    diffbot) repo=$DIFFBOT_REPO rev=$DIFFBOT_REVISION dir=$DIFFBOT_DIR ;;
+    *) echo "what to fetch: model, draft, lora or diffbot, not '$w'" >&2; exit 2 ;;
   esac
   echo "== $repo @ ${rev:0:12} -> $dir =="
   mkdir -p "$dir"
-  HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}" hf download "$repo" --revision "$rev" --local-dir "$dir"
+  # Diffbot's repository is a serving stack (scripts, kernels) around its drafter: the drafter only
+  only=(); [ "$w" = diffbot ] && only=(--include "drafter/*")
+  HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}" hf download "$repo" --revision "$rev" --local-dir "$dir" "${only[@]}"
 done
