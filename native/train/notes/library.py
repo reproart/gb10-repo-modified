@@ -30,6 +30,8 @@ Vectors are kept in NOTES_CACHE (default ~/.cache/gb10-train/notes/index.npz) pe
 from __future__ import annotations
 
 import argparse
+import copy
+import dataclasses
 import datetime
 import json
 import os
@@ -38,9 +40,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import numpy as np
-
 import hermes_search as hs
+import numpy as np
 import potion
 import protocol
 
@@ -378,6 +379,48 @@ class Library:
             or _fold(n.id.rsplit("/", 1)[-1]) == _fold(ref)
         ]
         return same[0] if len(same) == 1 else None
+
+    def edited(self, note_id: str, old: str, new: str) -> Library:
+        """The library with old replaced by new in one note: the base of a counterfactual question (the note
+        says something else than the model saw before, and the answer has to follow the note)."""
+        note = self.notes[note_id]
+        changed = dataclasses.replace(note, text=note.text.replace(old, new))
+        lib = copy.copy(self)
+        lib.notes = dict(self.notes)
+        lib.notes[note_id] = changed
+        start, count = self.spans[note_id]
+        pieces = hs.chunk_document(changed.text, changed.title)
+        fresh = [
+            {
+                "note": note_id,
+                "section": p.section,
+                "section_index": p.section_index,
+                "text": p.text,
+                "embed_text": p.embed_text,
+            }
+            for p in pieces
+        ]
+        lib.chunks = self.chunks[:start] + fresh + self.chunks[start + count :]
+        shift = len(fresh) - count
+        lib.spans = {
+            r: ((s + shift) if s > start else s, c) for r, (s, c) in self.spans.items()
+        }
+        lib.spans[note_id] = (start, len(fresh))
+        lib.bm25 = hs.Bm25(
+            [f"{c['note']} {c['section']} {c['text']}" for c in lib.chunks]
+        )
+        if self.vectors is not None:
+            v = (
+                np.stack([self.model.encode(c["embed_text"]) for c in fresh]).astype(
+                    np.float32
+                )
+                if fresh
+                else np.zeros((0, self.model.dim), dtype=np.float32)
+            )
+            lib.vectors = np.concatenate(
+                [self.vectors[:start], v, self.vectors[start + count :]]
+            )
+        return lib
 
     def learn(self, tag: str = LEARN_TAG) -> list:
         return [n for n in self.notes.values() if tag.lower() in n.tags]
