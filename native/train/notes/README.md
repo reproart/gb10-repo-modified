@@ -15,7 +15,7 @@ adapter works in either.
 | Protocol: `search_notes` (meaning + words, exact text, tags) and `read_note`, the system block | done (`protocol.py`, `PROTOCOL.md`) |
 | The library: the copy of the folder, Hermes' chunks / hybrid search / authorship, exact search, tags | done (`library.py`, `hermes_search.py`, `potion.py`; `test_library.py`, 28 checks) |
 | Hermes: the protocol's tools, the learn button, the copy on the Spark | done in `reproart/hermes-agent` `main` (3f680ef7; not tried in the app yet) |
-| Rebox: the same | not yet |
+| Rebox: the protocol's tools (Settings → Chat; the learn button and the copy are Hermes') | done in `reproart/rebox` 0.1.146 (`main` 098de9d1; not tried in the app yet) |
 | Questions from the selected notes (Muse writes them, the answer keys are words of the note) | done (`questions.py`) |
 | Collection and eval: `../hooks/collect.py --kb notes` with this library and protocol | done (`test_pipeline_stub.py`, 18 checks on a stand-in server) |
 | First run on the real library: questions, the stock model's baseline | done (below) |
