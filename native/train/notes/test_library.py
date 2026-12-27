@@ -24,6 +24,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -103,6 +104,15 @@ def library(root):
     write(root, "Tech/Router setup.md.backup", "old copy", t0)
     write(root, "Tech/picture.png", "not a note", t0)
     write(root, "Дом/.Счётчики.md.icloud", "placeholder", t0)
+    nfd = unicodedata.normalize("NFD", "Дом/Счётчики и йогурт.md")
+    write(
+        root,
+        nfd,
+        unicodedata.normalize(
+            "NFD", "# Счётчики\n\nВода: йодированная, показания до 25-го.\n"
+        ),
+        t0 + 50,
+    )
 
 
 def fake_model(directory, words):
@@ -155,16 +165,30 @@ def main():
         lib = Library(root, model=None, cache=None)
         ids = sorted(lib.notes)
         check(
-            "scan: five notes, hidden / backup / other files skipped, one placeholder",
+            "scan: six notes, hidden / backup / other files skipped, one placeholder",
             ids
             == [
                 "Tech/Broken block.txt",
                 "Tech/Router setup.md",
                 "Дом/Страховка квартиры.md",
+                "Дом/Счётчики и йогурт.md",
                 "Путешествия/Армения 2025.md",
                 "Путешествия/Грузия 2027.md",
             ]
             and lib.placeholders == 1,
+        )
+        n = lib.notes["Дом/Счётчики и йогурт.md"]
+        check(
+            "a decomposed (NFD, macOS) name and text: id, title and text in NFC, read from the file's own path",
+            n.title == "Счётчики и йогурт"
+            and "йодированная" in n.text
+            and n.path != n.id
+            and json.loads(lib.call("read_note", {"id": "счётчики и йогурт"})).get("id")
+            == n.id
+            and json.loads(lib.call("search_notes", {"exact": "йодированная"}))[
+                "results"
+            ][0]["id"]
+            == n.id,
         )
         g = lib.notes["Путешествия/Грузия 2027.md"]
         check(
@@ -283,7 +307,7 @@ def main():
         st = lib.stats()
         check(
             "stats: notes, the #learn ones, placeholders, words only",
-            st["notes"] == 5
+            st["notes"] == 6
             and st["to_learn"] == 2
             and st["not_downloaded"] == 1
             and st["search"].startswith("words only"),

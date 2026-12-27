@@ -9,7 +9,8 @@ when the client sends the same. Version 1 reads only; writing notes comes in a l
 A folder of `.md` / `.markdown` / `.mdx` / `.txt` / `.text` files in sub-folders: the iA Writer library in
 iCloud. Hidden folders and files, iA Writer's `.backup` files and files over 2 MB are not notes.
 
-- **id:** the path inside the library, with `/` (`Путешествия/Грузия 2027.md`).
+- **id:** the path inside the library, with `/`, in Unicode NFC (`Путешествия/Грузия 2027.md`; macOS often
+  writes names decomposed). Text and titles are NFC too.
 - **title:** the file name without its extension.
 - **date:** the file's modification date, `YYYY-MM-DD`.
 - **tags:** `#word` in the text, lowercased, without `#`; not inside code, not numbers (`#12`).
