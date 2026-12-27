@@ -72,8 +72,19 @@ MIN_FREE_GIB="${MIN_FREE_GIB:-}"
 # 1: leave it running in the background (docker logs -f $NAME; docker rm -f $NAME).
 DETACH="${DETACH:-0}"
 # LoRA adapters through vLLM's own LoRA, each served under its own model id (their
-# stack does not cover it: serve.sh turns off the pieces that go past it):
-# name=directory,... of PEFT adapters, or empty. They are copied under
-# CACHE_DIR/loras/ (the one folder of ours their container mounts) at every start.
-# The rank cap and slots follow from the adapters' adapter_config.json.
+# stack does not cover it: serve.sh turns off the pieces that go past it, which
+# costs ~22% of the prompt speed for every request, so none by default):
+#   LORAS=uncensored            grumd0's abliteration adapter, model "muse-glimmer-uncensored"
+#   LORAS=hooks                 our hooks adapter, model "hooks"
+#   LORAS=uncensored,hooks      both
+#   LORAS=name=/dir,...         any PEFT adapters
+# They are copied under CACHE_DIR/loras/ (the one folder of ours their container
+# mounts) at every start; the rank cap and slots follow from their adapter_config.json.
 LORAS="${LORAS:-}"
+# The short names: grumd0's rank-1 OpenUncensored edit of the NVFP4 weights (o_proj +
+# down_proj; ./fetch.sh lora, the folder and revision ../vllm-muse-glimmer serves by
+# default), and the hooks adapter ../vllm-muse-glimmer/train/sft.sh writes.
+UNCENSORED_REPO="${UNCENSORED_REPO:-grumd0/Muse-Glimmer-1.5-30B-NVFP4-OpenUncensored-LoRA}"
+UNCENSORED_REVISION="${UNCENSORED_REVISION:-4479d318f7950b5dd4d5233c4840a7b7fd1aef34}"
+UNCENSORED_DIR="${UNCENSORED_DIR:-/models/$UNCENSORED_REPO}"
+HOOKS_DIR="${HOOKS_DIR:-$HOME/.cache/gb10-train/runs/hooks/adapter}"

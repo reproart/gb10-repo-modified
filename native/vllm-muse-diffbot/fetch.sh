@@ -8,6 +8,8 @@
 #                         when MODELS_DIR is the same)
 #   ./fetch.sh draft      Meta's drafter, for DRAFTER=meta (not in "all"; the same folder as
 #                         ../vllm-muse-glimmer's)
+#   ./fetch.sh lora       grumd0's uncensored adapter, for LORAS=uncensored (not in "all";
+#                         the same folder as ../vllm-muse-glimmer's)
 # HF_TOKEN in the environment if the Hub asks for one.
 set -euo pipefail
 
@@ -30,7 +32,8 @@ for w in "${want[@]}"; do
     bf16)  repo=$BF16_REPO rev=$BF16_REVISION dir=$MODELS_DIR/${BF16_REPO##*/} ;;
     nvfp4) repo=$NVFP4_REPO rev=$NVFP4_REVISION dir=$MODELS_DIR/${NVFP4_REPO##*/} ;;
     draft) repo=$META_DRAFT_REPO rev=$META_DRAFT_REVISION dir=$META_DRAFT_DIR ;;
-    *) echo "what to fetch: stack, bf16, nvfp4 or draft, not '$w'" >&2; exit 2 ;;
+    lora)  repo=$UNCENSORED_REPO rev=$UNCENSORED_REVISION dir=$UNCENSORED_DIR ;;
+    *) echo "what to fetch: stack, bf16, nvfp4, draft or lora, not '$w'" >&2; exit 2 ;;
   esac
   echo "== $repo @ ${rev:0:12} -> $dir =="
   mkdir -p "$dir"
