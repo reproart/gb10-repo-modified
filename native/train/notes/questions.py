@@ -22,7 +22,7 @@ several --select add up):
   5. split: the notes of --eval-notes (default 20%) give eval questions only ("unseen_note": an adapter has to
      look up notes on subjects it never saw), and --eval-share (default 15%) of the other notes' questions go to
      eval as well.
-A note with questions the user approved (.learn/<note path>.json in the library, written by the clients' "learn"
+A note with questions the user approved (<note folder>/.learn/<file name>.json, written by the clients' "learn"
 button: PROTOCOL.md) gives those instead of the model's, through the same checks.
 The general questions of ../hooks/general.jsonl (the "do not search" side) come along, 3 in 4 for training.
 

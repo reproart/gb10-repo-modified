@@ -161,7 +161,7 @@ def main():
     try:
         lib = tmp / "lib"
         make_library(lib)
-        side = lib / ".learn" / "Tech" / "Router setup.md.json"
+        side = lib / "Tech" / ".learn" / "Router setup.md.json"
         side.parent.mkdir(parents=True)
         side.write_text(
             json.dumps(
