@@ -7,8 +7,8 @@
 # revision and starts it the way the other servers here start (port 8888, model
 # name muse-glimmer, memory prepared, in the foreground), so ../bench measures it
 # beside ../vllm-muse-glimmer. Nothing of Diffbot's is copied into this repository.
-# Source it, don't run it. Every value is "${VAR:-default}"; Diffbot's own
-# settings (UTIL, MAX_LEN, MAX_SEQS, NUM_SPEC, SPEC_SCHED, G15_*, ...) pass
+# Source it, don't run it. Every value is "${VAR:-default}". The settings of
+# theirs that matter here are below; the rest (SPEC_SCHED, G15_*, ...) pass
 # through from the environment (their recipe/RELEASE_NOTES.md lists them).
 
 DB_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,15 +29,39 @@ BF16_REVISION="${BF16_REVISION:-4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa}"
 NVFP4_REPO="${NVFP4_REPO:-meta-models/Muse-Glimmer-1.5-30B-NVFP4}"
 NVFP4_REVISION="${NVFP4_REVISION:-10be8b0abc62ea899ac715f7d9ad29517b203604}"
 
-# The server, as the other directories here: port 8888, model name muse-glimmer.
-# HOST is their BIND (127.0.0.1 by default: 0.0.0.0 opens it to every network).
+# Meta's own drafter, for DRAFTER=meta (the folder ../vllm-muse-glimmer serves;
+# ./fetch.sh draft downloads it at this revision).
+META_DRAFT_REPO="${META_DRAFT_REPO:-meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant}"
+META_DRAFT_REVISION="${META_DRAFT_REVISION:-29586efd3008f8df8f0c6fd573ec283e3cd85e43}"
+META_DRAFT_DIR="${META_DRAFT_DIR:-$MODELS_DIR/${META_DRAFT_REPO##*/}}"
+
+# The server, as ../vllm-muse-glimmer: port 8888, model name muse-glimmer, every
+# address of this machine (HOST is their BIND; 127.0.0.1 = this machine only).
 PORT="${PORT:-8888}"
-HOST="${HOST:-127.0.0.1}"
+HOST="${HOST:-0.0.0.0}"
 SERVED="${SERVED:-muse-glimmer}"
 NAME="${NAME:-gb10-vllm-muse-diffbot}"
-# Their server always wants a key. Without API_KEY one is made once and kept in
-# KEY_FILE (mode 600); serve.sh prints the line that gives it to ../bench.
-KEY_FILE="${KEY_FILE:-$HOME/.config/gb10/muse-diffbot.key}"
+# Empty = no key, as on the other servers here; set one when the port is reachable
+# from a network you don't trust (clients then send Authorization: Bearer ...).
+API_KEY="${API_KEY:-}"
+
+# ---- their settings ----
+# Share of the memory for the server. The K/V pool is what the weights leave:
+# 0.70 (theirs) holds ~2.3M tokens, i.e. two requests at 1M, or four whose
+# contexts add up to ~2.3M. Four full 1M contexts at once need ~0.90, which
+# leaves the system ~12 GB: not tried here.
+UTIL="${UTIL:-0.70}"
+MAX_LEN="${MAX_LEN:-1048576}"   # longest prompt + reply, tokens
+MAX_SEQS="${MAX_SEQS:-16}"      # requests at once; their draft trees cover the first 4
+# Drafter: diffbot (theirs, 23 drafts a step, draft trees), meta (Meta's,
+# 15 drafts) or a folder. NUM_SPEC is 23 or 15 (their verify kernels).
+DRAFTER="${DRAFTER:-diffbot}"
+case "$DRAFTER" in
+  diffbot) DRAFT_DIR="$DIFFBOT_DIR/drafter"; NUM_SPEC="${NUM_SPEC:-23}" ;;
+  meta)    DRAFT_DIR="$META_DRAFT_DIR";      NUM_SPEC="${NUM_SPEC:-15}" ;;
+  *)       DRAFT_DIR="$DRAFTER";             NUM_SPEC="${NUM_SPEC:-15}" ;;
+esac
+
 # Compiled kernels, kept between starts (their default place).
 CACHE_DIR="${CACHE_DIR:-$HOME/.cache/muse-glimmer-1.5/dgx-spark}"
 # Before the start, with the GPU idle: drop the page cache and compact free memory
@@ -47,8 +71,8 @@ MEM_PREP="${MEM_PREP:-1}"
 MIN_FREE_GIB="${MIN_FREE_GIB:-}"
 # 1: leave it running in the background (docker logs -f $NAME; docker rm -f $NAME).
 DETACH="${DETACH:-0}"
-# LoRA adapters through vLLM's own LoRA (an experiment: Diffbot's stack does not say
-# whether its fused kernels go through it), each served under its own model id:
+# LoRA adapters through vLLM's own LoRA, each served under its own model id (their
+# stack does not cover it: serve.sh turns off the pieces that go past it):
 # name=directory,... of PEFT adapters, or empty. They are copied under
 # CACHE_DIR/loras/ (the one folder of ours their container mounts) at every start.
 # The rank cap and slots follow from the adapters' adapter_config.json.

@@ -1092,7 +1092,13 @@ LoRA "hooks" of our own. Published single-stream speed 32-77 tok/s, depending on
 model beside it (`diffbot/Muse-Glimmer-1.5-30B`, Apache-2.0, fetched at a pinned revision):
 - FP8 and NVFP4 kernels for long prompts;
 - its own agentic-coding drafter with draft trees;
-- no LoRA.
+- LoRA through vLLM's, with its fused prompt kernels off (the hooks adapter: 99.1%, no
+  general-knowledge searches, as here).
+
+Same port, model name and (no) key as `vllm-muse-glimmer/`, so clients don't change. Which to
+run when (handbook §3a): one to four sessions with long prompts, Diffbot's (prefill ~2x,
+decode +11-48%); eight streams and more, several adapters or runtime loading, ours (1.3-2.3x
+the aggregate).
 
 On the NVIDIA forum's one-Spark comparison it prefills 512K about 5x faster than tonyd2wild's
 stack.

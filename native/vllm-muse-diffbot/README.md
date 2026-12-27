@@ -12,20 +12,26 @@ long prompts, short replies.
 - **Drafting:** Diffbot's drafter (Meta's, fine-tuned for agentic coding, block 24), with a
   4-bit head and draft trees.
 
-This directory fetches their repository at a pinned revision and runs their own
-`recipe/dgx-spark/serve.sh`. It starts it the way the servers here start, so `../bench` measures
-it beside `../vllm-muse-glimmer`:
-- port 8888, model name `muse-glimmer`;
+This directory fetches their repository at a pinned revision. Their own
+`recipe/dgx-spark/serve.sh` builds the docker command (under its `DRY_RUN`); `serve.sh` here
+starts that command the way the servers here start, so clients and `../bench` see no difference
+from `../vllm-muse-glimmer`:
+- port 8888 on every address, model name `muse-glimmer`;
+- no API key unless `API_KEY` is set (their script always adds `--api-key`; ours drops it);
 - memory prepared, in the foreground.
+
+Which of the two Muse servers to run when: the handbook (Russian),
+[`../docs/muse-glimmer.md`](../docs/muse-glimmer.md) §3a. In short: one to four sessions with
+long prompts, this one; more streams, several adapters or runtime adapter loading,
+`../vllm-muse-glimmer`.
 
 Nothing of Diffbot's is copied into this repository.
 
 ```bash
 ./fetch.sh                       # Diffbot's drafter + Spark stack (~2 GB), Meta's BF16 (~55 GB) and NVFP4 (17.4 GB)
 ./serve.sh                       # the first start compiles kernels: 5-7 minutes
-export GB10_API_KEY=$(cat ~/.config/gb10/muse-diffbot.key)    # serve.sh prints this line
 python3 ../bench/perf.py         # the same benches as for ../vllm-muse-glimmer
-./test-lane.sh                   # serve.sh against stand-ins (18 checks)
+./test-lane.sh                   # serve.sh against stand-ins (22 checks)
 ```
 
 ## Pins
@@ -42,34 +48,35 @@ as their script wants. The NVFP4 one is the folder `../vllm-muse-glimmer` alread
 
 ## Settings
 
-Ours (`config.sh`):
+All in `config.sh`; each can be set from the shell.
 
 | Setting | Default | What it does |
 |---|---|---|
 | `PORT` | 8888 | the port |
-| `HOST` | 127.0.0.1 | the address it listens on (their `BIND`) |
+| `HOST` | 0.0.0.0 | the address it listens on (their `BIND`); 127.0.0.1 = this machine only |
+| `API_KEY` | empty | empty = no key, as on the other servers; set one when the port is reachable from a network you don't trust |
 | `SERVED` | `muse-glimmer` | the model name clients send |
+| `UTIL` | 0.70 | share of the memory (theirs). The K/V pool holds ~2.3M tokens: two 1M requests at once, or four adding up to ~2.3M. Four full 1M contexts need ~0.90 (not tried) |
+| `MAX_LEN` | 1048576 | longest prompt + reply |
+| `MAX_SEQS` | 16 | requests at once; their draft trees cover the first 4 |
+| `DRAFTER` | `diffbot` | `diffbot` (theirs, 23 drafts, draft trees), `meta` (Meta's, 15 drafts; `./fetch.sh draft`) or a folder |
+| `NUM_SPEC` | 23 / 15 | drafts a step, by `DRAFTER`; their verify kernels take 23 or 15 |
+| `LORAS` | empty | `name=dir,...`: PEFT adapters through vLLM's LoRA, copied under `CACHE_DIR/loras/` (below) |
 | `NAME` | `gb10-vllm-muse-diffbot` | the container |
-| `API_KEY` | made once, kept in `~/.config/gb10/muse-diffbot.key` (mode 600) | the bearer key |
 | `CACHE_DIR` | `~/.cache/muse-glimmer-1.5/dgx-spark` | compiled kernels |
 | `MEM_PREP` | 1 | prepare memory before the start |
 | `DETACH` | 0 | 1 leaves the server in the background |
-| `LORAS` | empty | `name=dir,...`: PEFT adapters through vLLM's own LoRA, copied under `CACHE_DIR/loras/` (an experiment, below) |
 
-Theirs pass through from the environment; `recipe/RELEASE_NOTES.md` in their folder lists them:
-- `UTIL` 0.70, `MAX_LEN` 1M, `MAX_SEQS` 16;
-- `NUM_SPEC` 23 and `SPEC_SCHED`, `DRAFTER`;
-- `G15_*` switches.
-
-Meta's own drafter in their stack:
-`NUM_SPEC=15 DRAFTER=/models/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant ./serve.sh`.
+Their other settings (`SPEC_SCHED`, the `G15_*` switches) pass through from the environment;
+`recipe/RELEASE_NOTES.md` in their folder lists them.
 
 ## Before running it
 
 Their code runs inside the container with the GPU. What was read before this directory was
 written (revision `2be9041f`):
-- **Their `serve.sh`:** no `--privileged`, no host network. The port is bound to 127.0.0.1. The
-  models and the stack are mounted read-only; only the kernel cache is writable.
+- **Their `serve.sh`:** no `--privileged`, no host network. The models and the stack are mounted
+  read-only; only the kernel cache is writable. (Their default binds 127.0.0.1; ours binds
+  `HOST`, 0.0.0.0, as the other servers here.)
   `HF_HUB_OFFLINE=1`, vLLM's usage statistics off.
 - **The Spark stack's Python files:** no network calls and no package installs. The one
   subprocess is `nvcc`, building their kernels into the cache.
@@ -143,11 +150,11 @@ started; ours is `../vllm-muse-glimmer` with Meta's drafter and the default LoRA
 
 ## What it does not do
 
-- **LoRA is an experiment.** Their stack does not mention it. vLLM puts each LoRA layer in a
-  wrapper (the base layer inside, attribute reads passed through), and several of their pieces go
-  past it: they find layers by identity, or call their kernels by a layer's key, so the LoRA delta
-  would be skipped. With `LORAS` set, `serve.sh` turns these off (each can be set back from the
-  shell):
+- **LoRA goes through vLLM's, with their fused prompt kernels off.** Their stack does not mention
+  LoRA. vLLM puts each LoRA layer in a wrapper (the base layer inside, attribute reads passed
+  through), and several of their pieces go past it: they find layers by identity, or call their
+  kernels by a layer's key, so the LoRA delta would be skipped. With `LORAS` set, `serve.sh`
+  turns these off (each can be set back from the shell):
 
   | Switch | Piece | Why |
   |---|---|---|
@@ -158,11 +165,20 @@ started; ours is `../vllm-muse-glimmer` with Meta's drafter and the default LoRA
   | `G15_DOWN_WIDE=0` | wide down kernel | needs `G15_SILU_FP4` |
 
   The two precisions themselves stay: they run inside the base layer's own forward, and vLLM adds
-  the LoRA on top. Prompts get slower than their figures; decode should not change much.
+  the LoRA on top. Prompts get slower than their figures (not measured yet); decode should not
+  change much.
 
-  `LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh` serves our hooks adapter
-  through vLLM's LoRA. `../train/hooks/collect.py eval --model hooks` and
-  `../bench/lora_check.py hooks` tell whether it works: answers and searches as on
-  `../vllm-muse-glimmer`, or byte-identical to the base.
+  **The hooks adapter works here** (2026-12-27,
+  `LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh`):
+  - `../train/hooks/collect.py eval --model hooks --out-dir data/diffbot`: accuracy 99.1%
+    (106/107; the miss read "how is URL decoded" for "what does URL stand for"), no search on
+    29 general questions, every project question searched, 1.1 calls a search. On
+    `../vllm-muse-glimmer` it was 100% and 0%.
+  - `../bench/lora_check.py hooks` (effort low): all five answers differ from the base, which
+    repeats itself byte for byte. Code 62.1 tok/s (accept 5.76) for the base, 69.9 (6.34) with
+    the adapter; Russian 25.3 (2.33) and 25.4 (2.30). On `../vllm-muse-glimmer` the same bench
+    gave 56.7 and 20.4 (the handbook's §4).
+
+  Not tried here: grumd0's uncensored adapter, several adapters at once.
 - **Memory:** the BF16 checkpoint is read at every start (~55 GB from disk).
 - **Model server:** one at a time; `serve.sh` refuses beside another.

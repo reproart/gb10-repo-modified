@@ -6,6 +6,8 @@
 #   ./fetch.sh bf16       Meta's BF16 release (~55 GB): their stack quantizes it to FP8 at load
 #   ./fetch.sh nvfp4      Meta's NVFP4 release (17.4 GB; ../vllm-muse-glimmer has it already
 #                         when MODELS_DIR is the same)
+#   ./fetch.sh draft      Meta's drafter, for DRAFTER=meta (not in "all"; the same folder as
+#                         ../vllm-muse-glimmer's)
 # HF_TOKEN in the environment if the Hub asks for one.
 set -euo pipefail
 
@@ -27,7 +29,8 @@ for w in "${want[@]}"; do
                  THIRD_PARTY_NOTICES.md) ;;
     bf16)  repo=$BF16_REPO rev=$BF16_REVISION dir=$MODELS_DIR/${BF16_REPO##*/} ;;
     nvfp4) repo=$NVFP4_REPO rev=$NVFP4_REVISION dir=$MODELS_DIR/${NVFP4_REPO##*/} ;;
-    *) echo "what to fetch: stack, bf16 or nvfp4, not '$w'" >&2; exit 2 ;;
+    draft) repo=$META_DRAFT_REPO rev=$META_DRAFT_REVISION dir=$META_DRAFT_DIR ;;
+    *) echo "what to fetch: stack, bf16, nvfp4 or draft, not '$w'" >&2; exit 2 ;;
   esac
   echo "== $repo @ ${rev:0:12} -> $dir =="
   mkdir -p "$dir"
