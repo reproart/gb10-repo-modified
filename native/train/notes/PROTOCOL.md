@@ -122,15 +122,18 @@ edit, for the user to accept.
 ## The copy on the Spark
 
 Training reads a copy of the library at `NOTES_DIR` (default `~/.cache/gb10-train/notes/library` on the
-Spark). The client that runs on the Mac (Rebox or Hermes) makes it, at start or on a schedule:
+Spark). The client that runs on the Mac makes it, at start or on a schedule. Hermes: Settings → Backup → "Copy
+for training" (`notes_copy` in its config.yaml: the target `user@spark:.cache/gb10-train/notes/library`, ssh
+with a key). By hand, the same command:
 
 ```bash
-rsync -a --delete --include '.learn/***' --exclude '.*/' --exclude '*.backup' \
+rsync -a --delete --include '.learn/' --exclude '.*/' --exclude '*.backup' \
   "$HOME/Library/Mobile Documents/27N4MQEA55~pro~writer/Documents/" spark:.cache/gb10-train/notes/library/
 ```
 
 - `-a` keeps the modification times, which are the notes' dates and the index cache's key.
-- Hidden folders stay behind, except the `.learn/` folders (above), at any depth. Hidden files come along, so the placeholders below can be
+- Hidden folders stay behind, except the `.learn/` folders (above), at any depth (the files inside are ordinary
+  ones; no `***` pattern, which openrsync on macOS 15+ may not know). Hidden files come along, so the placeholders below can be
   counted.
 - Notes that iCloud has not downloaded are placeholders (`.Name.md.icloud`). They are skipped, and
   `library.py stats` counts them as `not_downloaded`. Mark the library "Keep Downloaded" in Finder.
