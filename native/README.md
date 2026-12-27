@@ -1108,6 +1108,8 @@ the MLP inputs rounded as vLLM rounds them, LoRA r16 on 364 modules at ~94 tok/s
 at 4K tokens (measured 2026-12-24). The training copy's logprobs match the server's to about
 twice vLLM's own run-to-run spread, and a probe adapter trained there changed vLLM's
 answers as trained. First real adapter: the hooks pilot (`train/hooks/`, `train/sft.sh`).
+Next: the same hooks over the user's own notes library (iA Writer, shared with Rebox and Hermes):
+`train/notes/`, with one tool protocol both clients speak (`train/notes/PROTOCOL.md`).
 
 ## Ling-3.2-air on vLLM: `vllm-ling/`
 

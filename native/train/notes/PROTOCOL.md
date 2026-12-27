@@ -1,0 +1,106 @@
+# Shared-notes protocol, version 1 (`notes-protocol/1`)
+
+The tools and the system block that a client (Rebox, Hermes) gives the model for the user's notes library.
+The "notes" adapter is trained with exactly these (`protocol.py`), so it behaves the same in either client
+when the client sends the same. Version 1 reads only; writing notes comes in a later version.
+
+## The library
+
+A folder of `.md` / `.markdown` / `.mdx` / `.txt` / `.text` files in sub-folders: the iA Writer library in
+iCloud. Hidden folders and files, iA Writer's `.backup` files and files over 2 MB are not notes.
+
+- **id:** the path inside the library, with `/` (`Путешествия/Грузия 2027.md`).
+- **title:** the file name without its extension.
+- **date:** the file's modification date, `YYYY-MM-DD`.
+- **tags:** `#word` in the text, lowercased, without `#`; not inside code, not numbers (`#12`).
+- **Authorship:** the Markdown Annotations block at the end of a file (iA Writer's; Hermes marks its text
+  there). `written_by` lists who wrote the returned text: `"the user"` for the user, otherwise the name from
+  the block (`&Hermes` → `Hermes`). A block whose hash does not match the text counts as the user's.
+
+## System block
+
+Added to the system prompt whenever the tools are offered (`protocol.SYSTEM`, verbatim):
+
+> ## Shared notes
+> You and the user keep a shared library of notes: Markdown files in folders, written by both of you. It holds
+> what the user knows, decided and plans: projects, people, places, purchases, settings, ideas. Look in it
+> before answering anything about the user or their affairs, even when they do not mention notes; answer
+> general knowledge from what you know. search_notes finds notes by meaning and words (query), by an exact
+> piece of text (exact: a name, a number, a code) and by #tags (tags; alone, it lists the newest notes with
+> them); read_note reads one note whole. Search again with other words, in the other language, or by a tag
+> when the first search misses. A note may be out of date or someone's opinion (written_by says who wrote
+> it). Say which note an answer comes from; when the notes do not have it, say so instead of guessing.
+
+## `search_notes`
+
+Arguments (all optional, at least one of `query`, `exact`, `tags`):
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `query` | string | by meaning and words, any language |
+| `exact` | string | notes containing this text; case and ё/е do not matter |
+| `tags` | string[] | only notes with these `#tags` and without those written `-#tag`; alone: the newest notes with them |
+| `limit` | integer | results, default 6, at most 20 |
+
+`query` with `exact`: the search by meaning and words among the notes that contain the text.
+
+**`query` search:** as Hermes' `semantic_search` and Rebox's notes search do it. Chunks of ~800 characters
+split at headings are ranked by `potion-multilingual-128M` (revision `73908c34`) and BM25 over word stems.
+The two are fused with RRF (k 60, half and half). A chunk is kept when its cosine is at least 0.35, or when
+BM25 ranks it in the top `limit` and it holds every informative query word. A hit is expanded to its whole
+section when that fits in 1,200 characters, and one section gives one result. Without the embedding model:
+words only.
+
+Answer (JSON text):
+
+```json
+{"results": [
+  {"id": "Путешествия/Грузия 2027.md", "title": "Грузия 2027", "folder": "Путешествия", "date": "2027-03-02",
+   "tags": ["learn", "trip"], "section": "Грузия 2027 › Жильё",
+   "text": "В Казбеги гостевой дом «Мта», бронь до 1 июня. #trip #learn",
+   "written_by": ["the user"], "matched_by": "meaning", "relevance": 0.512}
+]}
+```
+
+- `text`: at most 1,200 characters (`…` where cut).
+- `matched_by`: `meaning`, `words`, `exact` or `tags`.
+- `relevance`: the cosine, only for `query` hits that had one.
+- `exact` hits add `matches`: how often the text occurs. Their `text` is the passage around the first match
+  (300 characters on each side), and `section` is the nearest heading above it.
+- `tags` alone: the newest notes, `text` the start of each.
+- Nothing found: `{"results": [], "note": "Nothing found. Try other words, the other language, exact text or a tag."}`.
+  A `query` searched by words only adds `"note": "Searched by words only (the embedding model is not installed)."`.
+- Neither `query`, `exact` nor `tags`: `{"error": "Give query, exact or tags."}`.
+
+## `read_note`
+
+Argument: `id`, the id from a search. A title or a file name that names exactly one note also works.
+
+```json
+{"id": "...", "title": "...", "folder": "...", "date": "...", "tags": [...], "written_by": ["the user", "Hermes"],
+ "text": "the whole note, without the authorship block"}
+```
+
+The text is cut at 30,000 characters, and then `"note": "Cut: the note is longer."` is added.
+An unknown id gives `{"error": "No note 'x': use an id from search_notes."}`.
+
+## What a client does
+
+- Send `protocol.TOOLS` and `protocol.SYSTEM` as they are, and answer the tools as above. `library.py` is the
+  reference: `python3 library.py call search_notes '{"query": "..."}'` prints the answer for any arguments.
+- Keep the library copy current on the Spark (below).
+
+## The copy on the Spark
+
+Training reads a copy of the library at `NOTES_DIR` (default `~/.cache/gb10-train/notes/library` on the
+Spark). The client that runs on the Mac (Rebox or Hermes) makes it, at start or on a schedule:
+
+```bash
+rsync -a --delete --exclude '.*/' --exclude '*.backup' \
+  "$HOME/Library/Mobile Documents/27N4MQEA55~pro~writer/Documents/" spark:.cache/gb10-train/notes/library/
+```
+
+- `-a` keeps the modification times, which are the notes' dates and the index cache's key.
+- Hidden folders stay behind. Hidden files come along, so the placeholders below can be counted.
+- Notes that iCloud has not downloaded are placeholders (`.Name.md.icloud`). They are skipped, and
+  `library.py stats` counts them as `not_downloaded`. Mark the library "Keep Downloaded" in Finder.
