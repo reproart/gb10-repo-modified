@@ -25,7 +25,7 @@ Nothing of Diffbot's is copied into this repository.
 ./serve.sh                       # the first start compiles kernels: 5-7 minutes
 export GB10_API_KEY=$(cat ~/.config/gb10/muse-diffbot.key)    # serve.sh prints this line
 python3 ../bench/perf.py         # the same benches as for ../vllm-muse-glimmer
-./test-lane.sh                   # serve.sh against stand-ins (13 checks)
+./test-lane.sh                   # serve.sh against stand-ins (17 checks)
 ```
 
 ## Pins
@@ -54,6 +54,7 @@ Ours (`config.sh`):
 | `CACHE_DIR` | `~/.cache/muse-glimmer-1.5/dgx-spark` | compiled kernels |
 | `MEM_PREP` | 1 | prepare memory before the start |
 | `DETACH` | 0 | 1 leaves the server in the background |
+| `LORAS` | empty | `name=dir,...`: PEFT adapters through vLLM's own LoRA, copied under `CACHE_DIR/loras/` (an experiment, below) |
 
 Theirs pass through from the environment; `recipe/RELEASE_NOTES.md` in their folder lists them:
 - `UTIL` 0.70, `MAX_LEN` 1M, `MAX_SEQS` 16;
@@ -142,7 +143,15 @@ started; ours is `../vllm-muse-glimmer` with Meta's drafter and the default LoRA
 
 ## What it does not do
 
-- **LoRA:** their stack does not mention it. The uncensored adapter and our hooks adapter are
-  `../vllm-muse-glimmer`'s.
+- **LoRA is an experiment.** Their stack does not mention it, and its fused kernels may go past
+  vLLM's LoRA layers:
+  - attention: one pack for qkv and the output gate;
+  - feed-forward: the first product, the activation and the 4-bit pack as one kernel;
+  - the skipped last layer.
+
+  `LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh` serves our hooks adapter
+  through vLLM's LoRA. `../train/hooks/collect.py eval --model hooks` and
+  `../bench/lora_check.py hooks` tell whether it works: answers and searches as on
+  `../vllm-muse-glimmer`, or byte-identical to the base.
 - **Memory:** the BF16 checkpoint is read at every start (~55 GB from disk).
 - **Model server:** one at a time; `serve.sh` refuses beside another.

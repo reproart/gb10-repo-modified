@@ -7,6 +7,8 @@
 #   ./serve.sh                       their defaults: 23 drafts and draft trees, 1M context, 16 requests
 #   NUM_SPEC=15 DRAFTER=/models/meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant ./serve.sh
 #                                    Meta's drafter in their stack
+#   LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh
+#                                    an adapter through vLLM's LoRA (an experiment), model "hooks"
 #   DRY_RUN=1 ./serve.sh             their docker command, the key masked; nothing starts
 #
 # Then, as for the other servers (the key from the line serve.sh prints):
@@ -26,6 +28,27 @@ for w in bf16 nvfp4; do
   [ -f "$dir/config.json" ] && [ -f "$dir/model.safetensors.index.json" ] || {
     echo "no $repo at $dir: $DB_ROOT/fetch.sh $w" >&2; exit 1; }
 done
+
+# Adapters: checked here, copied under CACHE_DIR/loras/ below (mounted as /root/.cache in theirs)
+lora_names=(); lora_dirs=()
+if [ -n "$LORAS" ]; then
+  IFS=, read -r -a pairs <<< "$LORAS"
+  for pair in "${pairs[@]}"; do
+    name="${pair%%=*}"; dir="${pair#*=}"
+    [[ "$pair" == *=* && "$name" =~ ^[A-Za-z0-9._-]+$ && -n "$dir" ]] || {
+      echo "LORAS takes name=directory,...: '$pair'" >&2; exit 2; }
+    [ "$name" != "$SERVED" ] || { echo "an adapter cannot be called $SERVED (the base model)" >&2; exit 2; }
+    [ -f "$dir/adapter_config.json" ] && ls "$dir"/adapter_model.* >/dev/null 2>&1 || {
+      echo "no PEFT adapter at $dir (adapter_config.json, adapter_model.*)" >&2; exit 1; }
+    lora_names+=("$name"); lora_dirs+=("$dir")
+  done
+  max_r=$(python3 -c 'import json, sys; print(max(int(json.load(open(d + "/adapter_config.json"))["r"]) for d in sys.argv[1:]))' "${lora_dirs[@]}")
+  cap=1; for c in 1 8 16 32 64 128 256 320 512; do cap=$c; [ "$c" -ge "$max_r" ] && break; done
+  [ "$cap" -ge "$max_r" ] || { echo "an adapter's rank $max_r is above vLLM's 512" >&2; exit 2; }
+  lora_args="--enable-lora --max-lora-rank $cap --max-loras ${#lora_names[@]} --lora-modules"
+  for n in "${lora_names[@]}"; do lora_args+=" $n=/root/.cache/loras/$n"; done
+  EXTRA_ARGS="${EXTRA_ARGS:+$EXTRA_ARGS }$lora_args"
+fi
 
 if [ "${DRY_RUN:-0}" != 1 ]; then
   command -v docker >/dev/null && docker info >/dev/null 2>&1 || {
@@ -62,8 +85,16 @@ else
 fi
 
 mkdir -p "$CACHE_DIR"
+if [ ${#lora_names[@]} -gt 0 ]; then
+  python3 -c 'import shutil, sys; shutil.rmtree(sys.argv[1], ignore_errors=True)' "$CACHE_DIR/loras"
+  for i in "${!lora_names[@]}"; do
+    mkdir -p "$CACHE_DIR/loras/${lora_names[$i]}"
+    cp -L "${lora_dirs[$i]}"/adapter_config.json "${lora_dirs[$i]}"/adapter_model.* "$CACHE_DIR/loras/${lora_names[$i]}/"
+  done
+  echo "LoRA (vLLM's, an experiment on this stack): ${lora_names[*]}, rank cap $cap"
+fi
 MODELS_DIR="$MODELS_DIR" API_KEY="$API_KEY" PORT="$PORT" BIND="$HOST" SERVED="$SERVED" NAME="$NAME" \
-  CACHE_DIR="$CACHE_DIR" REPLACE=1 bash "$theirs"
+  CACHE_DIR="$CACHE_DIR" REPLACE=1 EXTRA_ARGS="${EXTRA_ARGS:-}" bash "$theirs"
 [ "${DRY_RUN:-0}" = 1 ] && exit 0
 echo "Diffbot's Muse Glimmer stack: http://$HOST:$PORT/v1, model $SERVED; for ../bench: $key_hint"
 echo "  every request needs the key (Authorization: Bearer ...); vLLM's log says port 8000: the container's, mapped to $PORT"
