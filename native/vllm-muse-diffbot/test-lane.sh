@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # serve.sh against stand-ins (no GPU, no Docker, no Diffbot code): a fake Diffbot
-# folder whose recipe/dgx-spark/serve.sh records the environment it gets, fake
+# folder whose recipe/dgx-spark/serve.sh records the environment it gets and, as
+# theirs does under DRY_RUN=1, prints a docker command with the key masked; fake
 # model folders, stubs for docker and pgrep. Checks what serve.sh hands their
-# script (port 8888, muse-glimmer, a key kept mode 600, our container name,
-# REPLACE=1, their own settings passed through), the refusals (a missing stack /
-# checkpoint with the fetch.sh line, another model server, too little memory) and
-# the foreground / DRY_RUN paths.
+# script (port 8888, muse-glimmer, our container name, config.sh's settings), the
+# command it runs (no --api-key without API_KEY, the key with one), the refusals
+# (a missing stack / checkpoint / drafter with the fetch.sh line, an unknown
+# command, another model server, too little memory) and the foreground / DRY_RUN paths.
 #   ./test-lane.sh
 # shellcheck disable=SC2319  # check takes the status of the test before it
 set -uo pipefail
@@ -17,12 +18,19 @@ check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fa
 
 DB="$T/diffbot"; mkdir -p "$DB/recipe/dgx-spark" "$DB/drafter"; echo '{}' > "$DB/drafter/config.json"
 cat > "$DB/recipe/dgx-spark/serve.sh" <<'EOF'
-for v in MODELS_DIR API_KEY PORT BIND SERVED NAME CACHE_DIR REPLACE UTIL NUM_SPEC DRY_RUN EXTRA_ARGS G15_SKIP51 G15_SKIPHEAD G15_NORM_PACK G15_ATT_PACK G15_PACK46 G15_SILU_FP4 G15_GU_FP4 G15_DOWN_WIDE; do
+for v in MODELS_DIR API_KEY PORT BIND SERVED NAME CACHE_DIR REPLACE UTIL MAX_LEN MAX_SEQS DRAFTER NUM_SPEC DRY_RUN EXTRA_ARGS G15_SKIP51 G15_SKIPHEAD G15_NORM_PACK G15_ATT_PACK G15_PACK46 G15_SILU_FP4 G15_GU_FP4 G15_DOWN_WIDE; do
   echo "$v=${!v-<unset>}"
 done > "$STUB/theirs.env"
+[ -z "${STUB_FAIL:-}" ] || { echo "serve.sh: missing something" >&2; exit 2; }
+key=(--api-key '***'); [ -z "${STUB_ODD:-}" ] || key=()
+# shellcheck disable=SC2086
+printf '%q ' docker run -d --pull never --name "$NAME" -p "$BIND:$PORT:8000" -v "$CACHE_DIR:/root/.cache" \
+  --entrypoint bash 'vllm/vllm-openai@sha256:0f' /opt/n13/start.sh serve /model --served-model-name "$SERVED" \
+  "${key[@]}" --max-model-len "$MAX_LEN" --gpu-memory-utilization "$UTIL" $EXTRA_ARGS
+echo
 EOF
 MD="$T/models"
-for m in Muse-Glimmer-1.5-30B Muse-Glimmer-1.5-30B-NVFP4; do
+for m in Muse-Glimmer-1.5-30B Muse-Glimmer-1.5-30B-NVFP4 Muse-Glimmer-1.5-30B-NVFP4-assistant; do
   mkdir -p "$MD/$m"; echo '{}' > "$MD/$m/config.json"; echo '{}' > "$MD/$m/model.safetensors.index.json"
 done
 B="$T/bin"; mkdir -p "$B"
@@ -41,27 +49,36 @@ chmod +x "$B/docker" "$B/pgrep"
 
 run() {  # run [VAR=value ...]: serve.sh with the stand-ins; output in $T/out, their env in $T/theirs.env
   rm -f "$T/theirs.env" "$T/docker.log"
-  env PATH="$B:$PATH" STUB="$T" DIFFBOT_DIR="$DB" MODELS_DIR="$MD" KEY_FILE="$T/key" CACHE_DIR="$T/cache" \
+  env PATH="$B:$PATH" STUB="$T" DIFFBOT_DIR="$DB" MODELS_DIR="$MD" CACHE_DIR="$T/cache" \
     MEM_PREP=0 MIN_FREE_GIB=0 DETACH=1 "$@" "$HERE/serve.sh" > "$T/out" 2>&1
 }
 got() { grep "^$1=" "$T/theirs.env" 2>/dev/null | cut -d= -f2- | sed 's/^<unset>$//'; }
 raw() { grep "^$1=" "$T/theirs.env" 2>/dev/null | cut -d= -f2-; }  # <unset> kept
+ran() { grep "^docker run " "$T/docker.log" 2>/dev/null; }          # the command serve.sh started
 
 run; rc=$?
-key="$(cat "$T/key" 2>/dev/null)"
-[ "$rc" = 0 ] && [ "$(got PORT)" = 8888 ] && [ "$(got BIND)" = 127.0.0.1 ] && [ "$(got SERVED)" = muse-glimmer ] &&
-  [ "$(got NAME)" = gb10-vllm-muse-diffbot ] && [ "$(got REPLACE)" = 1 ] && [ "$(got MODELS_DIR)" = "$MD" ] &&
-  [ "$(got CACHE_DIR)" = "$T/cache" ] && [ -d "$T/cache" ]
-check "their serve.sh gets port 8888, 127.0.0.1, muse-glimmer, our container name, REPLACE=1, the folders" $?
-[[ "$key" =~ ^[0-9a-f]{32}$ ]] && [ "$(got API_KEY)" = "$key" ] && [ "$(stat -c %a "$T/key")" = 600 ] &&
-  grep -q "export GB10_API_KEY=\$(cat $T/key)" "$T/out"
-check "a key made once, mode 600, handed to their server; the line for ../bench printed" $?
-run; [ "$(cat "$T/key")" = "$key" ] && [ "$(got API_KEY)" = "$key" ]
-check "the next start keeps the same key" $?
-run API_KEY=mine; [ "$(got API_KEY)" = mine ] && [ "$(cat "$T/key")" = "$key" ] && grep -q "<your API_KEY>" "$T/out"
-check "API_KEY from the shell wins, the kept key untouched" $?
-run UTIL=0.6 NUM_SPEC=15 HOST=0.0.0.0; [ "$(got UTIL)" = 0.6 ] && [ "$(got NUM_SPEC)" = 15 ] && [ "$(got BIND)" = 0.0.0.0 ]
-check "their own settings pass through; HOST is their BIND" $?
+[ "$rc" = 0 ] && [ "$(got PORT)" = 8888 ] && [ "$(got BIND)" = 0.0.0.0 ] && [ "$(got SERVED)" = muse-glimmer ] &&
+  [ "$(got NAME)" = gb10-vllm-muse-diffbot ] && [ "$(got MODELS_DIR)" = "$MD" ] && [ "$(got CACHE_DIR)" = "$T/cache" ] &&
+  [ "$(got UTIL)" = 0.70 ] && [ "$(got MAX_LEN)" = 1048576 ] && [ "$(got MAX_SEQS)" = 16 ] &&
+  [ "$(got DRAFTER)" = "$DB/drafter" ] && [ "$(got NUM_SPEC)" = 23 ] && [ "$(got DRY_RUN)" = 1 ] && [ -d "$T/cache" ]
+check "their serve.sh (dry run) gets 8888, 0.0.0.0, muse-glimmer, our container, config.sh's UTIL / MAX_LEN / MAX_SEQS, their drafter" $?
+ran | grep -q -- "--name gb10-vllm-muse-diffbot .*--entrypoint bash vllm/vllm-openai@sha256:0f .*--served-model-name muse-glimmer --max-model-len 1048576" &&
+  ! ran | grep -q -- --api-key && grep -q "docker image inspect vllm/vllm-openai@sha256:0f" "$T/docker.log" && grep -q "no key" "$T/out"
+check "no API_KEY: their command started without --api-key, the image checked first" $?
+run API_KEY=s3cret; ran | grep -q -- "--served-model-name muse-glimmer --api-key s3cret --max-model-len" && ! grep -q s3cret "$T/out"
+check "API_KEY: the key in the command, not printed" $?
+run DRAFTER=meta; [ "$(got DRAFTER)" = "$MD/Muse-Glimmer-1.5-30B-NVFP4-assistant" ] && [ "$(got NUM_SPEC)" = 15 ]
+check "DRAFTER=meta: Meta's folder under MODELS_DIR, 15 drafts" $?
+run DRAFTER=meta META_DRAFT_DIR="$T/none"; rc=$?
+[ "$rc" = 1 ] && grep -q "no drafter at $T/none (DRAFTER=meta): .*fetch.sh draft" "$T/out" && [ ! -f "$T/theirs.env" ]
+check "no Meta drafter: points to fetch.sh draft" $?
+run UTIL=0.6 NUM_SPEC=15 HOST=127.0.0.1 MAX_LEN=262144; [ "$(got UTIL)" = 0.6 ] && [ "$(got NUM_SPEC)" = 15 ] &&
+  [ "$(got BIND)" = 127.0.0.1 ] && [ "$(got MAX_LEN)" = 262144 ]
+check "settings from the shell win; HOST is their BIND" $?
+run STUB_ODD=1; rc=$?; [ "$rc" = 1 ] && grep -q "does not know" "$T/out" && ! ran
+check "a command without their --api-key: refused, nothing started" $?
+run STUB_FAIL=1; rc=$?; [ "$rc" = 2 ] && grep -q "serve.sh: missing" "$T/out" && ! ran
+check "their script's refusal passed on, nothing started" $?
 
 run DIFFBOT_DIR="$T/none"; rc=$?
 [ "$rc" = 1 ] && grep -q "fetch.sh stack" "$T/out" && [ ! -f "$T/theirs.env" ]
@@ -105,9 +122,10 @@ check "a missing adapter refused" $?
 run LORAS="muse-glimmer=$A"; rc=$?; [ "$rc" = 2 ] && [ ! -f "$T/theirs.env" ]
 check "an adapter named like the base refused" $?
 
-run DRY_RUN=1; rc=$?
-[ "$rc" = 0 ] && [ "$(got DRY_RUN)" = 1 ] && [ ! -f "$T/docker.log" ]
-check "DRY_RUN=1: their dry run, no docker call of ours" $?
+run DRY_RUN=1 API_KEY=s3cret; rc=$?
+[ "$rc" = 0 ] && [ "$(got DRY_RUN)" = 1 ] && [ ! -f "$T/docker.log" ] && grep -q "^docker run " "$T/out" && grep -qF -- '--api-key \*\*\*' "$T/out" &&
+  ! grep -q s3cret "$T/out"
+check "DRY_RUN=1: the command printed, the key masked, no docker call" $?
 run DETACH=0; grep -q "docker logs -f gb10-vllm-muse-diffbot" "$T/docker.log"
 check "in the foreground: follows the container's log" $?
 
