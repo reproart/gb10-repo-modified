@@ -105,8 +105,40 @@ Meta's on code and the same on Russian (`lora_check`, effort high, one stream):
 | Meta, 15 drafts | 61.6 | 5.19 | 35.9 | 3.02 |
 | Diffbot, 23 drafts | 43.7 | 3.57 | 36.7 | 3.02 |
 
-The drafter is made for their stack. That one stock-vLLM run is all that is measured; this stack
-itself is not measured here yet.
+The drafter is made for their stack: the stock-vLLM run above measures it out of place.
+
+The two stacks side by side (`../bench/perf.py`, 2026-12-27, one Spark, each server freshly
+started; ours is `../vllm-muse-glimmer` with Meta's drafter and the default LoRA loaded):
+
+| | Diffbot's stack | `../vllm-muse-glimmer` | |
+|---|---|---|---|
+| Decode, code, one stream | **58.6 tok/s** (4.80 a step) | 52.8 (4.42) | +11% |
+| Decode, "Russian" prose, one stream | **45.4** (3.71) | 34.0 (2.81) | +34% |
+| Decode, English prose, one stream | **49.0** (4.02) | 33.1 (2.78) | +48% |
+| Aggregate, 4 streams | **183** | 152 | +20% |
+| Aggregate, 8 streams | 188 | **253** | -26% |
+| Aggregate, 16 streams | 190 | **361** | -48% |
+| Aggregate, 32 streams | 196 (queued: 16 at a time) | **456** | -57% |
+| Prefill, 8K | **3,902 tok/s** | 2,254 | 1.7x |
+| Prefill, 32K | **4,168** (TTFT 7.8 s) | 2,147 (15.3 s) | 1.9x |
+| Prefill, 100K | **3,745** (TTFT 27 s) | 1,782 (57 s) | 2.1x |
+| One stream's decode during a 32K prefill | **11.0 tok/s**, longest pause 1.2 s | 1.4, 4.1 s | |
+| TTFT, short prompt | 278 ms | 264 ms | |
+
+**What it means:**
+- **One to four sessions, long prompts (agents, coding, long documents):** Diffbot's stack is
+  ahead everywhere: decode +11-48%, prefill about twice as fast past 8K.
+- **Eight and more streams:** ours is 1.3-2.3x ahead. Theirs flattens at ~190 tok/s from 8
+  streams: draft trees stop at 4 requests, their verify kernels take only 23 or 15 drafts, and
+  `MAX_SEQS` is 16.
+- **The "Russian" row measures Muse's English reasoning on a Russian prompt** (7-10% Cyrillic:
+  Muse's template ignores `enable_thinking`, so `perf.py`'s "thinking off" still thinks). That
+  holds for both stacks, so the comparison stands; Russian answers themselves are `lora_check`'s
+  ru column.
+- **The long-context rows' "answer looks wrong" is the model's**, not either stack's: both answer
+  "Document ..." where the probe wants "OK".
+- **Our drafter could go here too:** their stack takes Meta-format drafters with `NUM_SPEC=15`
+  (`DRAFTER=...`). A Russian drafter trained in `../train/dflash2/` is that format.
 
 ## What it does not do
 
