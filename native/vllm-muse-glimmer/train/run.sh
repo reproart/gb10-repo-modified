@@ -96,6 +96,18 @@ echo "log     $log"
 set +e
 docker run "${args[@]}" "$ref" -c "$setup" bash "$@" 2>&1 | tee "$log"
 rc=${PIPESTATUS[0]}
+# The container runs as root, so what it wrote (adapters, checkpoints, venvs) is root's, and
+# safetensors leaves some files mode 600: a later docker of another image, or the user,
+# could not read them. Hand TRAIN_CACHE and MOUNTS back to whoever started this, the same image.
+if [ "$(id -u)" != 0 ]; then
+  own=("$(cd "$TRAIN_CACHE" && pwd)")
+  for m in $MOUNTS; do
+    m="$(cd "$m" && pwd)"; case " ${own[*]} " in *" $m "*) ;; *) own+=("$m") ;; esac
+  done
+  own_vols=(); for d in "${own[@]}"; do own_vols+=(-v "$d:$d"); done
+  docker run --rm --entrypoint chown "${own_vols[@]}" "$ref" -R "$(id -u):$(id -g)" "${own[@]}" >/dev/null 2>&1 ||
+    echo "warning: could not hand ${own[*]} back to $(id -un) (sudo chown -R $(id -un): <dir>)" >&2
+fi
 set -e
 ln -sfn "$(basename "$log")" "$LOG_DIR/$LOG_NAME.log"
 if [ "$rc" -ne 0 ]; then

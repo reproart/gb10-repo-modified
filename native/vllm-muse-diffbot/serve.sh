@@ -40,6 +40,11 @@ if [ -n "$LORAS" ]; then
     [ "$name" != "$SERVED" ] || { echo "an adapter cannot be called $SERVED (the base model)" >&2; exit 2; }
     [ -f "$dir/adapter_config.json" ] && ls "$dir"/adapter_model.* >/dev/null 2>&1 || {
       echo "no PEFT adapter at $dir (adapter_config.json, adapter_model.*)" >&2; exit 1; }
+    for f in "$dir"/adapter_config.json "$dir"/adapter_model.*; do
+      [ -r "$f" ] || {
+        echo "$f is not readable by $(id -un): written as root by a training container (before" \
+          "../vllm-muse-glimmer/train/run.sh handed its output back): sudo chown -R $(id -un): $dir" >&2; exit 1; }
+    done
     lora_names+=("$name"); lora_dirs+=("$dir")
   done
   max_r=$(python3 -c 'import json, sys; print(max(int(json.load(open(d + "/adapter_config.json"))["r"]) for d in sys.argv[1:]))' "${lora_dirs[@]}")
