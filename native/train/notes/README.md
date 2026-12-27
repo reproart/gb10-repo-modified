@@ -1,0 +1,63 @@
+# Notes hooks: an adapter that looks in the user's notes
+
+The `hooks` pilot (`../hooks/`) taught Muse when to search this repository's knowledge base and when to answer
+from memory. This directory does the same for the user's own notes library: the iA Writer folder that the user
+and their assistants (Rebox, Hermes) share. The model learns to look in the notes for anything about the user
+and their affairs, even when the question does not mention notes, and not for general knowledge.
+
+The behaviour is taught with one tool protocol, `PROTOCOL.md` (`protocol.py`), which both clients speak, so the
+adapter works in either.
+
+## Status
+
+| Step | State |
+|---|---|
+| Protocol: `search_notes` (meaning + words, exact text, tags) and `read_note`, the system block | done (`protocol.py`, `PROTOCOL.md`) |
+| The library: the copy of the folder, Hermes' chunks / hybrid search / authorship, exact search, tags | done (`library.py`, `hermes_search.py`, `potion.py`; `test_library.py`, 27 checks) |
+| The copy on the Spark, made by Rebox or Hermes on the Mac | the clients' side (`PROTOCOL.md`, last section) |
+| Questions from the notes marked `#learn` (Muse writes them, the answer keys are words of the note) | next |
+| Collection and eval: `../hooks/collect.py` with this library and protocol | next |
+| Training and serving: as `hooks` (`../../vllm-muse-glimmer/train/sft.sh`, `LORAS=notes=...` on either Muse server) | after |
+
+## Use
+
+```bash
+python3 potion.py fetch                 # once: the embedding model (~530 MB, pinned, SHA-256 checked)
+python3 library.py stats                # what the copy holds: notes, tags, notes to learn from, not downloaded
+python3 library.py search "когда продлевать страховку"
+python3 library.py search --exact "AB-1234"
+python3 library.py search --tags "#trip" "-#done"
+python3 library.py read "Путешествия/Грузия 2027.md"
+python3 test_library.py
+```
+
+Settings, from the environment:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NOTES_DIR` | `~/.cache/gb10-train/notes/library` | the copy of the library |
+| `NOTES_CACHE` | `~/.cache/gb10-train/notes/index.npz` | the vectors, per file by size and mtime |
+| `NOTES_LEARN_TAG` | `learn` | the tag that marks the notes questions are made from |
+| `GB10_POTION_DIR` | `~/.cache/gb10-train/models/potion-multilingual-128M` | the embedding model |
+
+## Design
+
+- **The protocol is ours, the clients follow it.** Both clients are the user's own forks, so they can
+  send `protocol.TOOLS` and `protocol.SYSTEM` verbatim. Then the training context and the served one are the
+  same, and one adapter serves both. Version 1 only reads; writing notes is a later version, and later training.
+- **The search is the clients' own.** The ranking code is Hermes' (MIT, `THIRD_PARTY.md`), which follows
+  Rebox's: the same chunks, the same model and pin, the same fusion and gates. What the model sees while
+  learning is what it will see when served.
+- **Questions come only from notes tagged `#learn`.** The search runs over the whole library, so other notes
+  are the realistic near-misses. The answer key of each question has to be words that occur in its note (a
+  number, a name, a date, a decision), so a dialogue is checked mechanically, as `../hooks/verify.py` checks
+  config values. Question kinds:
+  - explicit ("what did I note about …");
+  - implicit ("which … do we have", "how did I decide …");
+  - by tag;
+  - general knowledge (no search: `../hooks/general.jsonl`);
+  - traps (a personal question the notes do not answer: search, then say so).
+- **The adapter learns the notes' subjects as of the copy.** Notes on a new subject may not be looked up
+  until the next run, so collection and training are meant to be one command, run again as the library grows.
+- **Privacy:** the library, the questions, the dialogues and the adapter stay under `~/.cache/gb10-train/notes/`
+  on the Spark. Nothing of the notes goes into this repository, and the tests use made-up notes.
