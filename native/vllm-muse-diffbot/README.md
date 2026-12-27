@@ -143,11 +143,22 @@ started; ours is `../vllm-muse-glimmer` with Meta's drafter and the default LoRA
 
 ## What it does not do
 
-- **LoRA is an experiment.** Their stack does not mention it, and its fused kernels may go past
-  vLLM's LoRA layers:
-  - attention: one pack for qkv and the output gate;
-  - feed-forward: the first product, the activation and the 4-bit pack as one kernel;
-  - the skipped last layer.
+- **LoRA is an experiment.** Their stack does not mention it. vLLM puts each LoRA layer in a
+  wrapper (the base layer inside, attribute reads passed through), and several of their pieces go
+  past it: they find layers by identity, or call their kernels by a layer's key, so the LoRA delta
+  would be skipped. With `LORAS` set, `serve.sh` turns these off (each can be set back from the
+  shell):
+
+  | Switch | Piece | Why |
+  |---|---|---|
+  | `G15_SKIP51=0`, `G15_SKIPHEAD=0` | last-layer and head skip | layer 51 found by identity: the start stops |
+  | `G15_NORM_PACK=0` | joined norm + FFN pack (n87) | gate_up keyed by identity (KeyError), hands packed codes to the layer |
+  | `G15_ATT_PACK=`, `G15_PACK46=` | qkv pack, 4-over-6 packer | need n87 |
+  | `G15_SILU_FP4=0`, `G15_GU_FP4=0` | SiLU + down, joined gate_up | the down/gate_up LoRA would be skipped on prompts |
+  | `G15_DOWN_WIDE=0` | wide down kernel | needs `G15_SILU_FP4` |
+
+  The two precisions themselves stay: they run inside the base layer's own forward, and vLLM adds
+  the LoRA on top. Prompts get slower than their figures; decode should not change much.
 
   `LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh` serves our hooks adapter
   through vLLM's LoRA. `../train/hooks/collect.py eval --model hooks` and

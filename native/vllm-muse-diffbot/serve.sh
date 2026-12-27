@@ -53,12 +53,20 @@ if [ -n "$LORAS" ]; then
   lora_args="--enable-lora --max-lora-rank $cap --max-loras ${#lora_names[@]} --lora-modules"
   for n in "${lora_names[@]}"; do lora_args+=" $n=/root/.cache/loras/$n"; done
   EXTRA_ARGS="${EXTRA_ARGS:+$EXTRA_ARGS }$lora_args"
-  # vLLM wraps each LoRA layer (the base layer goes inside the wrapper). Their last-layer skip
-  # finds layer 51's FFN by module identity and stops the start on the wrapper ("gate_up_proj
-  # of layer 51 has 0 W4A4 entries"), so it goes, with the head skip it comes with (their notes:
-  # both off together). Their joined norm + FFN kernel (n87) checks its mark on the layer, which
-  # the wrapper lacks, and falls back to the layer's forward by itself: where vLLM adds the LoRA.
-  export G15_SKIP51="${G15_SKIP51:-0}" G15_SKIPHEAD="${G15_SKIPHEAD:-0}"
+  # vLLM wraps each LoRA layer: the base layer goes inside, and attribute reads pass through to
+  # it. Their pieces that work on the FFN and attention linears below go past that wrapper, so
+  # they are off by default (each can still be set from the shell):
+  # - last-layer skip (n85) finds layer 51's FFN by module identity and stops the start
+  #   ("0 W4A4 entries"); the head skip goes with it (their notes: both off together);
+  # - joined norm + FFN (n87) keys gate_up by identity (KeyError at arm) and hands packed 4-bit
+  #   codes to the layer; the qkv pack (n107) and the 4-over-6 packer (pack46) need it;
+  # - SiLU + down (SILU_FP4) and the joined gate_up (GU_FP4) call their kernels by the layer's key,
+  #   which reads through the wrapper: the LoRA of gate_up/down would be skipped on prompts;
+  # - the wide down kernel (DOWN_WIDE) needs SILU_FP4.
+  # Left on: the two precisions themselves, which run inside the base layer's own forward.
+  export G15_SKIP51="${G15_SKIP51:-0}" G15_SKIPHEAD="${G15_SKIPHEAD:-0}" \
+    G15_NORM_PACK="${G15_NORM_PACK:-0}" G15_ATT_PACK="${G15_ATT_PACK-}" G15_PACK46="${G15_PACK46-}" \
+    G15_SILU_FP4="${G15_SILU_FP4:-0}" G15_GU_FP4="${G15_GU_FP4:-0}" G15_DOWN_WIDE="${G15_DOWN_WIDE:-0}"
 fi
 
 if [ "${DRY_RUN:-0}" != 1 ]; then
