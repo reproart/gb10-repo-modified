@@ -47,3 +47,9 @@ MEM_PREP="${MEM_PREP:-1}"
 MIN_FREE_GIB="${MIN_FREE_GIB:-}"
 # 1: leave it running in the background (docker logs -f $NAME; docker rm -f $NAME).
 DETACH="${DETACH:-0}"
+# LoRA adapters through vLLM's own LoRA (an experiment: Diffbot's stack does not say
+# whether its fused kernels go through it), each served under its own model id:
+# name=directory,... of PEFT adapters, or empty. They are copied under
+# CACHE_DIR/loras/ (the one folder of ours their container mounts) at every start.
+# The rank cap and slots follow from the adapters' adapter_config.json.
+LORAS="${LORAS:-}"

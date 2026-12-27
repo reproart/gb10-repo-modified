@@ -17,7 +17,7 @@ check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fa
 
 DB="$T/diffbot"; mkdir -p "$DB/recipe/dgx-spark" "$DB/drafter"; echo '{}' > "$DB/drafter/config.json"
 cat > "$DB/recipe/dgx-spark/serve.sh" <<'EOF'
-for v in MODELS_DIR API_KEY PORT BIND SERVED NAME CACHE_DIR REPLACE UTIL NUM_SPEC DRY_RUN; do
+for v in MODELS_DIR API_KEY PORT BIND SERVED NAME CACHE_DIR REPLACE UTIL NUM_SPEC DRY_RUN EXTRA_ARGS; do
   echo "$v=${!v-}"
 done > "$STUB/theirs.env"
 EOF
@@ -82,6 +82,20 @@ check "an earlier start of this server is removed first" $?
 run MIN_FREE_GIB=100000; rc=$?
 [ "$rc" = 1 ] && grep -q "GiB available" "$T/out" && [ ! -f "$T/theirs.env" ]
 check "refuses with too little memory available" $?
+
+A="$T/hooks-adapter"; mkdir -p "$A"; echo '{"r": 16}' > "$A/adapter_config.json"; echo x > "$A/adapter_model.safetensors"
+run LORAS="hooks=$A" EXTRA_ARGS=--foo; rc=$?
+[ "$rc" = 0 ] && [ "$(got EXTRA_ARGS)" = "--foo --enable-lora --max-lora-rank 16 --max-loras 1 --lora-modules hooks=/root/.cache/loras/hooks" ] &&
+  cmp -s "$A/adapter_model.safetensors" "$T/cache/loras/hooks/adapter_model.safetensors" && [ -f "$T/cache/loras/hooks/adapter_config.json" ] &&
+  [ -z "$(run && got EXTRA_ARGS)" ]
+check "LORAS: the adapter copied into the cache their container mounts, vLLM's LoRA flags, rank cap 16" $?
+B2="$T/r1"; mkdir -p "$B2"; echo '{"r": 1}' > "$B2/adapter_config.json"; echo y > "$B2/adapter_model.bin"
+run LORAS="hooks=$A,abl=$B2"; [[ "$(got EXTRA_ARGS)" == *"--max-lora-rank 16 --max-loras 2 --lora-modules hooks=/root/.cache/loras/hooks abl=/root/.cache/loras/abl" ]]
+check "two adapters: the larger rank, two slots" $?
+run LORAS="hooks=$T/none"; rc=$?; [ "$rc" = 1 ] && grep -q "no PEFT adapter" "$T/out" && [ ! -f "$T/theirs.env" ]
+check "a missing adapter refused" $?
+run LORAS="muse-glimmer=$A"; rc=$?; [ "$rc" = 2 ] && [ ! -f "$T/theirs.env" ]
+check "an adapter named like the base refused" $?
 
 run DRY_RUN=1; rc=$?
 [ "$rc" = 0 ] && [ "$(got DRY_RUN)" = 1 ] && [ ! -f "$T/docker.log" ]
