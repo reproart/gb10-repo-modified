@@ -91,17 +91,45 @@ An unknown id gives `{"error": "No note 'x': use an id from search_notes."}`.
   reference: `python3 library.py call search_notes '{"query": "..."}'` prints the answer for any arguments.
 - Keep the library copy current on the Spark (below).
 
+## Marking notes to learn from
+
+A client's "learn" button on a note does two things.
+
+1. **Adds the tag `#learn`** to the note: a normal edit, which Hermes marks as its own. `questions.py make`
+   (default `--select learn`) takes the notes with it.
+2. **Optionally, shows the questions that note would give, for the user to approve.** The client asks its model
+   with the writer prompt of `questions.py` (`WRITER`, with `{lang}` the note's language) and the note as the
+   user message: `Note: <title>`, `Folder: <folder>`, then the text between `<<<` and `>>>`. It shows the questions
+   with their keys, the user keeps, edits or drops them, and the client saves the kept ones beside the note:
+
+   `.learn/<note path>.json` in the library (`.learn/Путешествия/Грузия 2027.md.json`):
+
+   ```json
+   {"note": "Путешествия/Грузия 2027.md", "approved": "2026-12-27",
+    "questions": [{"question": "Сколько дней займёт поездка по Грузии?", "key": "9 дней", "style": "implicit"}]}
+   ```
+
+   - `key` is the answer as the note writes it, word for word: at most 8 words and 80 characters, not inside the
+     question. A question that breaks this is dropped at collection, and counted as "approved, but …".
+   - `style` is `explicit` (the question mentions the notes) or `implicit`.
+   - A note with such a file gives these questions instead of the model's.
+
+The note itself is not rewritten for training: the search returns notes as they are, and the model has to learn
+on what it will see. When the model sees a fact missing ("no date"), it may suggest adding it as an ordinary
+edit, for the user to accept.
+
 ## The copy on the Spark
 
 Training reads a copy of the library at `NOTES_DIR` (default `~/.cache/gb10-train/notes/library` on the
 Spark). The client that runs on the Mac (Rebox or Hermes) makes it, at start or on a schedule:
 
 ```bash
-rsync -a --delete --exclude '.*/' --exclude '*.backup' \
+rsync -a --delete --include '.learn/***' --exclude '.*/' --exclude '*.backup' \
   "$HOME/Library/Mobile Documents/27N4MQEA55~pro~writer/Documents/" spark:.cache/gb10-train/notes/library/
 ```
 
 - `-a` keeps the modification times, which are the notes' dates and the index cache's key.
-- Hidden folders stay behind. Hidden files come along, so the placeholders below can be counted.
+- Hidden folders stay behind, except `.learn/` (below). Hidden files come along, so the placeholders below can be
+  counted.
 - Notes that iCloud has not downloaded are placeholders (`.Name.md.icloud`). They are skipped, and
   `library.py stats` counts them as `not_downloaded`. Mark the library "Keep Downloaded" in Finder.
