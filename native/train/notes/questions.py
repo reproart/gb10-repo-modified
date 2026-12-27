@@ -22,6 +22,8 @@ several --select add up):
   5. split: the notes of --eval-notes (default 20%) give eval questions only ("unseen_note": an adapter has to
      look up notes on subjects it never saw), and --eval-share (default 15%) of the other notes' questions go to
      eval as well.
+A note with questions the user approved (.learn/<note path>.json in the library, written by the clients' "learn"
+button: PROTOCOL.md) gives those instead of the model's, through the same checks.
 The general questions of ../hooks/general.jsonl (the "do not search" side) come along, 3 in 4 for training.
 
 Out: NOTES_DATA/questions.jsonl (default ~/.cache/gb10-train/notes/data), in ../hooks/collect.py's format:
@@ -240,10 +242,16 @@ def make_one(lib, note_id, path, text, lang, a, rng):
         a.max_tokens,
         a.template,
     )
+    return build(parse(m.get("content") or "")[:3], note, path, text, rng)
+
+
+def build(items, note, path, text, rng, approved=False):
+    """The kept questions of the items, and the reasons the others were dropped."""
     out, dropped = [], {}
-    for item in parse(m.get("content") or "")[:3]:
+    for item in items:
         why = check(item, note, text)
         if why:
+            why = ("approved, but " if approved else "") + why
             dropped[why] = dropped.get(why, 0) + 1
             continue
         key = str(item["key"]).strip().strip("«»\"'`")
@@ -258,13 +266,15 @@ def make_one(lib, note_id, path, text, lang, a, rng):
             "lang": lang_of(item["question"]),
             "question": item["question"].strip(),
             "answers": [key],
-            "source": note_id,
+            "source": note.id,
             "section": path,
             "edit": number_edit(note, key, rng) if is_number(key) else None,
         }
+        if approved:
+            q["approved"] = True
         q["id"] = (
             "note:"
-            + hashlib.sha1(f"{note_id}\n{q['question']}".encode()).hexdigest()[:10]
+            + hashlib.sha1(f"{note.id}\n{q['question']}".encode()).hexdigest()[:10]
         )
         out.append(q)
     return out, dropped
@@ -279,8 +289,23 @@ def make(a):
         )
     rng = random.Random(a.seed)
     a.model = a.model or common.MODEL
-    jobs = []
+    jobs, ready = [], []
     for nid in ids:
+        mine = lib.approved(nid)
+        if (
+            mine is not None
+        ):  # the user's own questions for this note: no model questions for it
+            ready.append(
+                build(
+                    mine,
+                    lib.notes[nid],
+                    "",
+                    lib.notes[nid].text,
+                    random.Random(rng.random()),
+                    approved=True,
+                )
+            )
+            continue
         native = lang_of(lib.notes[nid].text)
         for path, text in sections(lib, nid, a.per_note, rng):
             lang = (
@@ -292,11 +317,23 @@ def make(a):
     if a.limit:
         jobs = jobs[: a.limit]
     print(
-        f"make: {len(ids)} notes, {len(jobs)} sections, model {a.model} at {common.BASE_URL}",
+        f"make: {len(ids)} notes ({len(ready)} with approved questions), {len(jobs)} sections for the model {a.model} at {common.BASE_URL}",
         flush=True,
     )
     t0 = time.time()
     questions, dropped, seen, failed = [], {}, set(), 0
+    for got, why in ready:
+        for k, v in why.items():
+            dropped[k] = dropped.get(k, 0) + v
+        for q in got:
+            if fold(q["question"]) not in seen:
+                seen.add(fold(q["question"]))
+                questions.append(q)
+    if ready:
+        print(
+            f"  approved by the user: {len(questions)} questions of {len(ready)} notes",
+            flush=True,
+        )
     with ThreadPoolExecutor(a.parallel) as pool:
         futs = [
             pool.submit(make_one, lib, nid, path, text, lang, a, r)
@@ -373,6 +410,7 @@ def stats(a):
                 "en": 0,
                 "edit": 0,
                 "unseen": 0,
+                "approved": 0,
             },
         )
         r = rows[k]
@@ -381,6 +419,7 @@ def stats(a):
         r[q.get("lang", "en")] = r.get(q.get("lang", "en"), 0) + 1
         r["edit"] += bool(q.get("edit"))
         r["unseen"] += bool(q.get("unseen_note"))
+        r["approved"] += bool(q.get("approved"))
     for (kind, split), r in sorted(rows.items()):
         print(f"  {kind:8} {split:5} {r}")
 

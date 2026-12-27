@@ -54,6 +54,8 @@ DEFAULT_CACHE = Path(
     os.environ.get("NOTES_CACHE", Path.home() / ".cache/gb10-train/notes/index.npz")
 )
 LEARN_TAG = os.environ.get("NOTES_LEARN_TAG", "learn")
+#: the folder (hidden, so never a note) where the clients keep the questions the user approved per note
+LEARN_DIR = ".learn"
 EXACT_AROUND = 300
 
 
@@ -422,6 +424,25 @@ class Library:
             )
         return lib
 
+    def approved(self, note_id: str) -> list | None:
+        """The questions the user approved for a note (PROTOCOL.md, "Marking notes to learn from"): the items of
+        .learn/<note path>.json in the library, or None when there is no such file."""
+        note = self.notes[note_id]
+        for rel in dict.fromkeys((note.path or note.id, note.id)):
+            f = self.root / LEARN_DIR / (rel + ".json")
+            if f.is_file():
+                try:
+                    data = json.loads(f.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    return []
+                items = data.get("questions") if isinstance(data, dict) else None
+                return (
+                    [i for i in items if isinstance(i, dict)]
+                    if isinstance(items, list)
+                    else []
+                )
+        return None
+
     def learn(self, tag: str = LEARN_TAG) -> list:
         return [n for n in self.notes.values() if tag.lower() in n.tags]
 
@@ -529,7 +550,7 @@ def main():
         sys.exit(
             f"{e}.\nCopy the iA Writer library here first, from the Mac (or let Rebox / Hermes do it), e.g.:\n"
             f"  ssh <spark> mkdir -p {a.dir}\n"
-            f"  rsync -a --delete --exclude '.*/' --exclude '*.backup' \\\n"
+            f"  rsync -a --delete --include '.learn/***' --exclude '.*/' --exclude '*.backup' \\\n"
             f'    "$HOME/Library/Mobile Documents/27N4MQEA55~pro~writer/Documents/" <spark>:{a.dir}/'
         )
     if a.cmd == "stats":

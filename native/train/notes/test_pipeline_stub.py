@@ -161,6 +161,27 @@ def main():
     try:
         lib = tmp / "lib"
         make_library(lib)
+        side = lib / ".learn" / "Tech" / "Router setup.md.json"
+        side.parent.mkdir(parents=True)
+        side.write_text(
+            json.dumps(
+                {
+                    "note": "Tech/Router setup.md",
+                    "questions": [
+                        {
+                            "question": "Какой у меня домашний роутер?",
+                            "key": "Keenetic Giga",
+                            "style": "implicit",
+                        },
+                        {
+                            "question": "Which router do I have, the Keenetic Giga?",
+                            "key": "Keenetic Giga",
+                            "style": "explicit",
+                        },
+                    ],
+                }
+            )
+        )
         data = tmp / "data"
         env = dict(
             os.environ,
@@ -196,6 +217,19 @@ def main():
             else []
         )
         notes = {q["question"]: q for q in qs if q["kind"] == "note"}
+        appr = notes.pop("Какой у меня домашний роутер?", {})
+        check(
+            "a note with approved questions: those, through the same checks, marked; the model not asked about it",
+            appr.get("approved") is True
+            and appr.get("source") == "Tech/Router setup.md"
+            and "'approved, but the question holds its answer': 1" in r.stdout
+            and not any(
+                "Note: Router setup" in b["messages"][1]["content"]
+                for b in SEEN
+                if len(b["messages"]) > 1
+            ),
+            r.stdout[-500:],
+        )
         check(
             "kept: the three whose key is words of the note",
             sorted(notes)

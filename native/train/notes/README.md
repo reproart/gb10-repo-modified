@@ -16,7 +16,7 @@ adapter works in either.
 | The library: the copy of the folder, Hermes' chunks / hybrid search / authorship, exact search, tags | done (`library.py`, `hermes_search.py`, `potion.py`; `test_library.py`, 28 checks) |
 | The copy on the Spark, made by Rebox or Hermes on the Mac | the clients' side (`PROTOCOL.md`, last section) |
 | Questions from the selected notes (Muse writes them, the answer keys are words of the note) | done (`questions.py`) |
-| Collection and eval: `../hooks/collect.py --kb notes` with this library and protocol | done (`test_pipeline_stub.py`, 17 checks on a stand-in server) |
+| Collection and eval: `../hooks/collect.py --kb notes` with this library and protocol | done (`test_pipeline_stub.py`, 18 checks on a stand-in server) |
 | First run on the real library (2026-12-27: 300 notes, 4,966 chunks, 12 folders, no `#learn` yet) | next |
 | Training and serving: as `hooks` (`../../vllm-muse-glimmer/train/sft.sh`, `LORAS=notes=...` on either Muse server) | after |
 
@@ -70,6 +70,9 @@ Settings, from the environment:
   - by tag;
   - general knowledge (no search: `../hooks/general.jsonl`);
   - traps (a personal question the notes do not answer: search, then say so).
+- **A "learn" button in the clients** tags a note `#learn` and can show the questions it would give, for
+  the user to approve. The approved ones are kept beside the note (`.learn/<note path>.json`, `PROTOCOL.md`)
+  and used instead of the model's. The note itself is not rewritten for training.
 - **The adapter learns the notes' subjects as of the copy.** Notes on a new subject may not be looked up
   until the next run, so collection and training are meant to be one command, run again as the library grows.
 - **Privacy:** the library, the questions, the dialogues and the adapter stay under `~/.cache/gb10-train/notes/`
