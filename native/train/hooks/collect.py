@@ -507,7 +507,7 @@ def main():
     ap.add_argument("--parallel", type=int, default=8)
     ap.add_argument("--limit", type=int)
     ap.add_argument("--seed", type=int, default=0)
-    a = ap.parse_args()
+    a = ap.parse_intermixed_args()  # `report --kb notes FILE`: the file may come after the options
     data = HERE / "data"
     if a.kb == "notes":
         data = Path(os.environ.get("NOTES_DATA", Path.home() / ".cache/gb10-train/notes/data"))
