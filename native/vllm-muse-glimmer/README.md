@@ -29,7 +29,7 @@ GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../bench/lora_check.py
                               # every adapter: routed by its name, answers vs the base, decode tok/s
                               #   and the drafter's tokens per step with it (vLLM's counters)
 ./test-lane.sh                # serve.sh against stubs (26 checks)
-./train/test-train.sh         # train/'s dequant.sh, probe.sh, sft.sh, run.sh against stubs (14 checks)
+./train/test-train.sh         # train/'s dequant.sh, probe.sh, sft.sh, run.sh against stubs (16 checks)
 ```
 
 `lora_check.py` needs the `reasoning_effort` above: Muse's template ignores `enable_thinking`
