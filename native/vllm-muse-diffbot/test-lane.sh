@@ -17,7 +17,7 @@ check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fa
 
 DB="$T/diffbot"; mkdir -p "$DB/recipe/dgx-spark" "$DB/drafter"; echo '{}' > "$DB/drafter/config.json"
 cat > "$DB/recipe/dgx-spark/serve.sh" <<'EOF'
-for v in MODELS_DIR API_KEY PORT BIND SERVED NAME CACHE_DIR REPLACE UTIL NUM_SPEC DRY_RUN EXTRA_ARGS; do
+for v in MODELS_DIR API_KEY PORT BIND SERVED NAME CACHE_DIR REPLACE UTIL NUM_SPEC DRY_RUN EXTRA_ARGS G15_SKIP51 G15_SKIPHEAD; do
   echo "$v=${!v-}"
 done > "$STUB/theirs.env"
 EOF
@@ -89,6 +89,9 @@ run LORAS="hooks=$A" EXTRA_ARGS=--foo; rc=$?
   cmp -s "$A/adapter_model.safetensors" "$T/cache/loras/hooks/adapter_model.safetensors" && [ -f "$T/cache/loras/hooks/adapter_config.json" ] &&
   [ -z "$(run && got EXTRA_ARGS)" ]
 check "LORAS: the adapter copied into the cache their container mounts, vLLM's LoRA flags, rank cap 16" $?
+run LORAS="hooks=$A"; [ "$(got G15_SKIP51)" = 0 ] && [ "$(got G15_SKIPHEAD)" = 0 ] &&
+  run && [ -z "$(got G15_SKIP51)" ] && [ -z "$(got G15_SKIPHEAD)" ]
+check "LORAS: their last-layer and head skips off (they stop on vLLM's LoRA wrappers); untouched without" $?
 B2="$T/r1"; mkdir -p "$B2"; echo '{"r": 1}' > "$B2/adapter_config.json"; echo y > "$B2/adapter_model.bin"
 run LORAS="hooks=$A,abl=$B2"; [[ "$(got EXTRA_ARGS)" == *"--max-lora-rank 16 --max-loras 2 --lora-modules hooks=/root/.cache/loras/hooks abl=/root/.cache/loras/abl" ]]
 check "two adapters: the larger rank, two slots" $?

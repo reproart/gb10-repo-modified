@@ -25,7 +25,7 @@ Nothing of Diffbot's is copied into this repository.
 ./serve.sh                       # the first start compiles kernels: 5-7 minutes
 export GB10_API_KEY=$(cat ~/.config/gb10/muse-diffbot.key)    # serve.sh prints this line
 python3 ../bench/perf.py         # the same benches as for ../vllm-muse-glimmer
-./test-lane.sh                   # serve.sh against stand-ins (17 checks)
+./test-lane.sh                   # serve.sh against stand-ins (18 checks)
 ```
 
 ## Pins
