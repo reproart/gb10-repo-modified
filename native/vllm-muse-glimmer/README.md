@@ -28,7 +28,7 @@ GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../bench/perf.py --onl
 GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../bench/lora_check.py --max-tokens 600
                               # every adapter: routed by its name, answers vs the base, decode tok/s
                               #   and the drafter's tokens per step with it (vLLM's counters)
-./test-lane.sh                # serve.sh against stubs (23 checks)
+./test-lane.sh                # serve.sh against stubs (26 checks)
 ./train/test-train.sh         # train/'s dequant.sh, probe.sh, sft.sh, run.sh against stubs (14 checks)
 ```
 
@@ -43,6 +43,13 @@ and thinks at `xhigh` by default, so the answers would end inside the thinking.
 | Model | `meta-models/Muse-Glimmer-1.5-30B-NVFP4` | `10be8b0abc62ea899ac715f7d9ad29517b203604` |
 | Drafter | `meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant` | `29586efd3008f8df8f0c6fd573ec283e3cd85e43` |
 | Default LoRA | `grumd0/Muse-Glimmer-1.5-30B-NVFP4-OpenUncensored-LoRA` | `4479d318f7950b5dd4d5233c4840a7b7fd1aef34` |
+| Diffbot's drafter (`DRAFTER=diffbot`) | `diffbot/Muse-Glimmer-1.5-30B`, `drafter/` only | `2be9041faac66e0b8eb0768fc2af0ea63382e639` |
+
+**Diffbot's drafter** (`./fetch.sh diffbot`, then `DRAFTER=diffbot ./serve.sh`): Meta's NVFP4
+drafter fine-tuned by Diffbot for agentic coding with a block of 24, Apache-2.0, the same format
+and Meta's config.json. The lane serves it with 23 drafts for one request, then the usual steps
+down. Its repository is a whole serving stack (vLLM plugins and kernels on another image);
+only the drafter is taken here.
 
 ## The default LoRA
 
@@ -184,6 +191,7 @@ What does not:
 | classmethod (2026-12-19) | nightly + PR, 15 drafts, GMU 0.4, text only | 32.6 (14.6 without the drafter) | 188 at 8 |
 | NVIDIA forum | SGLang, 8 drafts, BF16 KV | 53.1 | 290 at 8 |
 | tonyd2wild (2026-12-19) | nightly + overlays, Humming W4A16 + W4A4, adaptive verification, FP8 KV, GMU 0.84 | 76.7 code / 54.5 prose (`drafter.py`) | 1,128 code at 32 |
+| Diffbot (2026-12-24) | another image + ~70 plugin files: W4A4 prefill, FP8 attention projections, NVFP4 prompt attention, its drafter (block 24) with a 4-bit head and draft trees | 76 after a 2K code prompt, 48 after 32K (Meta's recipe there: 51 / 34) | agentic replay 2.35x Meta's recipe at 4 sessions |
 
 **The bandwidth floor.** About 15 GB of weights plus 1.9 GB of drafter are read a step, against
 ~230 GB/s, so ~74 ms a step. Speed comes from accepted drafts: ~4.9 a step on code, ~4.5 on prose.

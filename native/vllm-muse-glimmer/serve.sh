@@ -13,6 +13,7 @@
 #   LORA_RUNTIME=1 HOST=127.0.0.1 MAX_LORAS=4 LORA_LIBRARY=/models/hooks ./serve.sh
 #                                    load / unload adapters while it runs
 #   DRAFT=off ./serve.sh             no drafter
+#   DRAFTER=diffbot ./serve.sh       Diffbot's drafter (agentic coding, 23 drafts; fetch.sh diffbot)
 #   HUMMING=all KV_DTYPE=fp8 ./serve.sh
 #   DRAFT_SAMPLE=probabilistic:0.65 ./serve.sh   sampled drafts at 0.65 x the request's temperature
 #
@@ -35,7 +36,7 @@ fi
 
 case "$DRAFT" in
   dflash) [ -f "$DRAFT_DIR/config.json" ] || {
-            echo "no drafter at $DRAFT_DIR: $MG_ROOT/fetch.sh draft (or DRAFT=off)" >&2; exit 1; } ;;
+            echo "no drafter at $DRAFT_DIR: $MG_ROOT/fetch.sh $([ "$DRAFTER" = diffbot ] && echo diffbot || echo draft) (or DRAFT=off)" >&2; exit 1; } ;;
   off) ;;
   *) echo "DRAFT must be dflash or off, not '$DRAFT'" >&2; exit 2 ;;
 esac
@@ -192,7 +193,7 @@ read -r -a extra_args <<< "$EXTRA_ARGS"
 args+=("${extra_args[@]}")
 
 [ -n "$mem_line" ] && echo "${mem_line#\[*\] }"
-echo "Muse Glimmer 1.5 NVFP4: $base_name; drafter $DRAFT$([ "$DRAFT" = dflash ] && echo " ($SPEC_K, schedule ${SPEC_SCHEDULE:-none})");" \
+echo "Muse Glimmer 1.5 NVFP4: $base_name; drafter $DRAFT$([ "$DRAFT" = dflash ] && echo " $DRAFTER ($SPEC_K, schedule ${SPEC_SCHEDULE:-none})");" \
   "Humming $HUMMING; KV $KV_DTYPE; GMU $GMU; :$PORT"
 if [ ${#lora_names[@]} -gt 0 ]; then
   for i in "${!lora_names[@]}"; do echo "  LoRA ${lora_names[$i]} = ${lora_dirs[$i]}"; done

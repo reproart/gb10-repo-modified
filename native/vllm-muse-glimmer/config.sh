@@ -35,7 +35,18 @@ MODEL_REVISION="${MODEL_REVISION:-10be8b0abc62ea899ac715f7d9ad29517b203604}"
 MODEL_DIR="${MODEL_DIR:-/models/$MODEL_REPO}"
 DRAFT_REPO="${DRAFT_REPO:-meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant}"
 DRAFT_REVISION="${DRAFT_REVISION:-29586efd3008f8df8f0c6fd573ec283e3cd85e43}"
-DRAFT_DIR="${DRAFT_DIR:-/models/$DRAFT_REPO}"
+# DRAFTER: meta (the drafter above, block 16) or diffbot: the drafter/ folder of
+# diffbot/Muse-Glimmer-1.5-30B (Apache-2.0), Meta's NVFP4 drafter fine-tuned by
+# Diffbot for agentic coding with a block of 24 (23 drafts a step; same format,
+# Meta's config.json). fetch.sh diffbot downloads that folder only (1.9 GB).
+DRAFTER="${DRAFTER:-meta}"
+DIFFBOT_REPO="${DIFFBOT_REPO:-diffbot/Muse-Glimmer-1.5-30B}"
+DIFFBOT_REVISION="${DIFFBOT_REVISION:-2be9041faac66e0b8eb0768fc2af0ea63382e639}"
+DIFFBOT_DIR="${DIFFBOT_DIR:-/models/$DIFFBOT_REPO}"
+case "$DRAFTER" in
+  diffbot) DRAFT_DIR="${DRAFT_DIR:-$DIFFBOT_DIR/drafter}" ;;
+  *) DRAFT_DIR="${DRAFT_DIR:-/models/$DRAFT_REPO}" ;;
+esac
 
 # LoRA adapters, each served under its own model id beside the base model:
 # a comma-separated list of name=directory (a PEFT adapter: adapter_config.json
@@ -71,6 +82,12 @@ LORA_LIBRARY="${LORA_LIBRARY:-}"
 # (Adaptive verification, tonyd2wild's recipe's choice, does not go with LoRA
 # in vLLM, so it is not offered here.)
 DRAFT="${DRAFT:-dflash}"
+# Diffbot's drafter: 23 drafts for one request (its block), then the same steps down
+# (Diffbot's own schedule is [[1,1,23],[2,16,15]], with its draft-tree kernels).
+if [ "$DRAFTER" = diffbot ]; then
+  SPEC_K="${SPEC_K:-23}"
+  SPEC_SCHEDULE="${SPEC_SCHEDULE-[[1,1,23],[2,3,15],[4,15,7],[16,31,3],[32,64,2]]}"
+fi
 SPEC_K="${SPEC_K:-15}"
 SPEC_SCHEDULE="${SPEC_SCHEDULE-[[1,3,15],[4,15,7],[16,31,3],[32,64,2]]}"
 # How the drafter picks its tokens: "" (vLLM's default, greedy: the argmax, taken as
