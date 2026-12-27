@@ -186,6 +186,13 @@ at 32 streams (clock 2,262-2,392 MHz against ~2,480), so its last rows may be a 
     the adapter; Russian 25.3 (2.33) and 25.4 (2.30). On `../vllm-muse-glimmer` the same bench
     gave 56.7 and 20.4 (the handbook's §4).
 
-  Not tried here: grumd0's uncensored adapter, several adapters at once.
+  **grumd0's uncensored adapter works here too, beside hooks** (2026-12-27, `LORAS="hooks=...,muse-glimmer-uncensored=/models/grumd0/Muse-Glimmer-1.5-30B-NVFP4-OpenUncensored-LoRA"`,
+  rank cap 16, two slots). It is a rank-1 edit of `o_proj` and `down_proj` made on Meta's NVFP4 weights; here
+  decode runs on those same codes, and prompts on NVFP4 (the FFN) and FP8 from BF16 (`o_proj`), so the edit
+  misses only by quantization noise projected on one direction. `lora_check muse-glimmer-uncensored hooks`:
+  both loaded, every answer of each differs from the base (which repeats itself byte for byte), all coherent;
+  code 71.6 / 77.0 / 68.4 tok/s (base / uncensored / hooks), Russian 28.9 / 30.0 / 27.8. The bench's five
+  prompts are ones the base already answers (0 of 5 refusal-like for all three), so they show the adapter is
+  active and harmless to quality, not how much it uncensors: that takes prompts the base refuses.
 - **Memory:** the BF16 checkpoint is read at every start (~55 GB from disk).
 - **Model server:** one at a time; `serve.sh` refuses beside another.
