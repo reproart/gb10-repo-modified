@@ -17,8 +17,8 @@ check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fa
 
 DB="$T/diffbot"; mkdir -p "$DB/recipe/dgx-spark" "$DB/drafter"; echo '{}' > "$DB/drafter/config.json"
 cat > "$DB/recipe/dgx-spark/serve.sh" <<'EOF'
-for v in MODELS_DIR API_KEY PORT BIND SERVED NAME CACHE_DIR REPLACE UTIL NUM_SPEC DRY_RUN EXTRA_ARGS G15_SKIP51 G15_SKIPHEAD; do
-  echo "$v=${!v-}"
+for v in MODELS_DIR API_KEY PORT BIND SERVED NAME CACHE_DIR REPLACE UTIL NUM_SPEC DRY_RUN EXTRA_ARGS G15_SKIP51 G15_SKIPHEAD G15_NORM_PACK G15_ATT_PACK G15_PACK46 G15_SILU_FP4 G15_GU_FP4 G15_DOWN_WIDE; do
+  echo "$v=${!v-<unset>}"
 done > "$STUB/theirs.env"
 EOF
 MD="$T/models"
@@ -44,7 +44,8 @@ run() {  # run [VAR=value ...]: serve.sh with the stand-ins; output in $T/out, t
   env PATH="$B:$PATH" STUB="$T" DIFFBOT_DIR="$DB" MODELS_DIR="$MD" KEY_FILE="$T/key" CACHE_DIR="$T/cache" \
     MEM_PREP=0 MIN_FREE_GIB=0 DETACH=1 "$@" "$HERE/serve.sh" > "$T/out" 2>&1
 }
-got() { grep "^$1=" "$T/theirs.env" 2>/dev/null | cut -d= -f2-; }
+got() { grep "^$1=" "$T/theirs.env" 2>/dev/null | cut -d= -f2- | sed 's/^<unset>$//'; }
+raw() { grep "^$1=" "$T/theirs.env" 2>/dev/null | cut -d= -f2-; }  # <unset> kept
 
 run; rc=$?
 key="$(cat "$T/key" 2>/dev/null)"
@@ -89,9 +90,13 @@ run LORAS="hooks=$A" EXTRA_ARGS=--foo; rc=$?
   cmp -s "$A/adapter_model.safetensors" "$T/cache/loras/hooks/adapter_model.safetensors" && [ -f "$T/cache/loras/hooks/adapter_config.json" ] &&
   [ -z "$(run && got EXTRA_ARGS)" ]
 check "LORAS: the adapter copied into the cache their container mounts, vLLM's LoRA flags, rank cap 16" $?
-run LORAS="hooks=$A"; [ "$(got G15_SKIP51)" = 0 ] && [ "$(got G15_SKIPHEAD)" = 0 ] &&
-  run && [ -z "$(got G15_SKIP51)" ] && [ -z "$(got G15_SKIPHEAD)" ]
-check "LORAS: their last-layer and head skips off (they stop on vLLM's LoRA wrappers); untouched without" $?
+OFF="G15_SKIP51=0 G15_SKIPHEAD=0 G15_NORM_PACK=0 G15_ATT_PACK= G15_PACK46= G15_SILU_FP4=0 G15_GU_FP4=0 G15_DOWN_WIDE=0"
+envset() { local p; for p in $OFF; do [ "$(raw "${p%%=*}")" = "${p#*=}" ] || return 1; done; }
+unset_all() { local p; for p in $OFF; do [ "$(raw "${p%%=*}")" = "<unset>" ] || return 1; done; }
+run LORAS="hooks=$A"; envset && run && unset_all
+check "LORAS: their pieces that go past vLLM's LoRA wrappers off (skips, n87 and its users, SiLU/gate_up/down kernels); untouched without" $?
+run LORAS="hooks=$A" G15_SILU_FP4=1 G15_ATT_PACK=once; [ "$(raw G15_SILU_FP4)" = 1 ] && [ "$(raw G15_ATT_PACK)" = once ] && [ "$(raw G15_NORM_PACK)" = 0 ]
+check "LORAS: a switch set in the shell is kept" $?
 B2="$T/r1"; mkdir -p "$B2"; echo '{"r": 1}' > "$B2/adapter_config.json"; echo y > "$B2/adapter_model.bin"
 run LORAS="hooks=$A,abl=$B2"; [[ "$(got EXTRA_ARGS)" == *"--max-lora-rank 16 --max-loras 2 --lora-modules hooks=/root/.cache/loras/hooks abl=/root/.cache/loras/abl" ]]
 check "two adapters: the larger rank, two slots" $?
