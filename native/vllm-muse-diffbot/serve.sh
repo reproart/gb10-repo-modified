@@ -6,8 +6,9 @@
 #   ./fetch.sh                       once: Diffbot's stack + drafter, Meta's BF16 and NVFP4
 #   ./serve.sh                       config.sh: their drafter and draft trees, 1M context, 16 requests
 #   DRAFTER=meta ./serve.sh          Meta's drafter in their stack (./fetch.sh draft)
-#   LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh
-#                                    an adapter through vLLM's LoRA, model "hooks"
+#   LORAS=uncensored,hooks ./serve.sh   (or LORAS=name=/dir,...; config.sh)
+#                                    adapters through vLLM's LoRA, models "muse-glimmer-uncensored"
+#                                    and "hooks" (./fetch.sh lora; ~22% slower prompts)
 #   DRY_RUN=1 ./serve.sh             the docker command, a key masked; nothing starts
 #
 # Their recipe/dgx-spark/serve.sh builds the docker command (it checks the folders, the
@@ -36,12 +37,16 @@ lora_names=(); lora_dirs=()
 if [ -n "$LORAS" ]; then
   IFS=, read -r -a pairs <<< "$LORAS"
   for pair in "${pairs[@]}"; do
+    case "$pair" in  # the short names of config.sh
+      uncensored) pair="muse-glimmer-uncensored=$UNCENSORED_DIR" ;;
+      hooks) pair="hooks=$HOOKS_DIR" ;;
+    esac
     name="${pair%%=*}"; dir="${pair#*=}"
     [[ "$pair" == *=* && "$name" =~ ^[A-Za-z0-9._-]+$ && -n "$dir" ]] || {
-      echo "LORAS takes name=directory,...: '$pair'" >&2; exit 2; }
+      echo "LORAS takes uncensored, hooks or name=directory, comma-separated: '$pair'" >&2; exit 2; }
     [ "$name" != "$SERVED" ] || { echo "an adapter cannot be called $SERVED (the base model)" >&2; exit 2; }
     [ -f "$dir/adapter_config.json" ] && ls "$dir"/adapter_model.* >/dev/null 2>&1 || {
-      echo "no PEFT adapter at $dir (adapter_config.json, adapter_model.*)" >&2; exit 1; }
+      echo "no PEFT adapter at $dir (adapter_config.json, adapter_model.*)$([ "$dir" = "$UNCENSORED_DIR" ] && echo ": $DB_ROOT/fetch.sh lora")" >&2; exit 1; }
     for f in "$dir"/adapter_config.json "$dir"/adapter_model.*; do
       [ -r "$f" ] || {
         echo "$f is not readable by $(id -un): written as root by a training container (before" \

@@ -121,6 +121,15 @@ run LORAS="hooks=$T/none"; rc=$?; [ "$rc" = 1 ] && grep -q "no PEFT adapter" "$T
 check "a missing adapter refused" $?
 run LORAS="muse-glimmer=$A"; rc=$?; [ "$rc" = 2 ] && [ ! -f "$T/theirs.env" ]
 check "an adapter named like the base refused" $?
+run LORAS=uncensored,hooks UNCENSORED_DIR="$B2" HOOKS_DIR="$A"
+[[ "$(got EXTRA_ARGS)" == *"--max-loras 2 --lora-modules muse-glimmer-uncensored=/root/.cache/loras/muse-glimmer-uncensored hooks=/root/.cache/loras/hooks" ]] &&
+  cmp -s "$B2/adapter_model.bin" "$T/cache/loras/muse-glimmer-uncensored/adapter_model.bin"
+check "the short names uncensored and hooks: config.sh's folders, model ids muse-glimmer-uncensored and hooks" $?
+run LORAS=uncensored UNCENSORED_DIR="$T/none"; rc=$?
+[ "$rc" = 1 ] && grep -q "fetch.sh lora" "$T/out" && [ ! -f "$T/theirs.env" ]
+check "uncensored not fetched: refused with the fetch.sh line" $?
+run LORAS=other; rc=$?; [ "$rc" = 2 ] && grep -q "uncensored, hooks or name=directory" "$T/out" && [ ! -f "$T/theirs.env" ]
+check "an unknown short name refused" $?
 
 run DRY_RUN=1 API_KEY=s3cret; rc=$?
 [ "$rc" = 0 ] && [ "$(got DRY_RUN)" = 1 ] && [ ! -f "$T/docker.log" ] && grep -q "^docker run " "$T/out" && grep -qF -- '--api-key \*\*\*' "$T/out" &&

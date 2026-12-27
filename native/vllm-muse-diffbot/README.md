@@ -31,7 +31,8 @@ Nothing of Diffbot's is copied into this repository.
 ./fetch.sh                       # Diffbot's drafter + Spark stack (~2 GB), Meta's BF16 (~55 GB) and NVFP4 (17.4 GB)
 ./serve.sh                       # the first start compiles kernels: 5-7 minutes
 python3 ../bench/perf.py         # the same benches as for ../vllm-muse-glimmer
-./test-lane.sh                   # serve.sh against stand-ins (22 checks)
+./fetch.sh lora; LORAS=uncensored ./serve.sh   # optional: grumd0's adapter as model "muse-glimmer-uncensored"
+./test-lane.sh                   # serve.sh against stand-ins (25 checks)
 ```
 
 ## Pins
@@ -61,7 +62,8 @@ All in `config.sh`; each can be set from the shell.
 | `MAX_SEQS` | 16 | requests at once; their draft trees cover the first 4 |
 | `DRAFTER` | `diffbot` | `diffbot` (theirs, 23 drafts, draft trees), `meta` (Meta's, 15 drafts; `./fetch.sh draft`) or a folder |
 | `NUM_SPEC` | 23 / 15 | drafts a step, by `DRAFTER`; their verify kernels take 23 or 15 |
-| `LORAS` | empty | `name=dir,...`: PEFT adapters through vLLM's LoRA, copied under `CACHE_DIR/loras/` (below) |
+| `LORAS` | empty | adapters through vLLM's LoRA (below; ~22% slower prompts for every request while set): `uncensored` (grumd0's, model `muse-glimmer-uncensored`; `./fetch.sh lora`), `hooks` (ours, model `hooks`), both comma-separated, or `name=dir,...` of PEFT adapters; copied under `CACHE_DIR/loras/` |
+| `UNCENSORED_DIR`, `HOOKS_DIR` | `/models/grumd0/…-OpenUncensored-LoRA`, `~/.cache/gb10-train/runs/hooks/adapter` | the folders of the short names |
 | `NAME` | `gb10-vllm-muse-diffbot` | the container |
 | `CACHE_DIR` | `~/.cache/muse-glimmer-1.5/dgx-spark` | compiled kernels |
 | `MEM_PREP` | 1 | prepare memory before the start |
@@ -176,7 +178,7 @@ at 32 streams (clock 2,262-2,392 MHz against ~2,480), so its last rows may be a 
   the LoRA on top. Prompts get ~22% slower, decode does not change (the table above).
 
   **The hooks adapter works here** (2026-12-27,
-  `LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh`):
+  `LORAS=hooks ./serve.sh`, the same as `LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter"`):
   - `../train/hooks/collect.py eval --model hooks --out-dir data/diffbot`: accuracy 99.1%
     (106/107; the miss read "how is URL decoded" for "what does URL stand for"), no search on
     29 general questions, every project question searched, 1.1 calls a search. On
@@ -186,13 +188,15 @@ at 32 streams (clock 2,262-2,392 MHz against ~2,480), so its last rows may be a 
     the adapter; Russian 25.3 (2.33) and 25.4 (2.30). On `../vllm-muse-glimmer` the same bench
     gave 56.7 and 20.4 (the handbook's §4).
 
-  **grumd0's uncensored adapter works here too, beside hooks** (2026-12-27, `LORAS="hooks=...,muse-glimmer-uncensored=/models/grumd0/Muse-Glimmer-1.5-30B-NVFP4-OpenUncensored-LoRA"`,
+  **grumd0's uncensored adapter works here too, beside hooks** (2026-12-27, `./fetch.sh lora`, then `LORAS=uncensored,hooks ./serve.sh`,
   rank cap 16, two slots). It is a rank-1 edit of `o_proj` and `down_proj` made on Meta's NVFP4 weights; here
   decode runs on those same codes, and prompts on NVFP4 (the FFN) and FP8 from BF16 (`o_proj`), so the edit
   misses only by quantization noise projected on one direction. `lora_check muse-glimmer-uncensored hooks`:
   both loaded, every answer of each differs from the base (which repeats itself byte for byte), all coherent;
   code 71.6 / 77.0 / 68.4 tok/s (base / uncensored / hooks), Russian 28.9 / 30.0 / 27.8. The bench's five
   prompts are ones the base already answers (0 of 5 refusal-like for all three), so they show the adapter is
-  active and harmless to quality, not how much it uncensors: that takes prompts the base refuses.
+  active and harmless to quality, not how much it uncensors: that takes prompts the base refuses. Its tok/s differ from the base's only because its answers differ: the
+  drafter's acceptance depends on the text, the adapter adds no speed. Not on by default, since `LORAS` costs
+  every request ~22% of the prefill.
 - **Memory:** the BF16 checkpoint is read at every start (~55 GB from disk).
 - **Model server:** one at a time; `serve.sh` refuses beside another.
