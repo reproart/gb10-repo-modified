@@ -93,11 +93,11 @@ An unknown id gives `{"error": "No note 'x': use an id from search_notes."}`.
 
 Where the clients stand (2026-12-27):
 
-| | Hermes (`reproart/hermes-agent`, `main` since 3f680ef7) | Rebox |
+| | Hermes (`reproart/hermes-agent`, `main` since 3f680ef7) | Rebox (`reproart/rebox`, 0.1.146, `main` 098de9d1) |
 |---|---|---|
-| The tools and the block | `plugins/semantic_search/notes_protocol.py`, on with `semantic_search.notes_protocol: true`; checked identical to `protocol.py` | not yet (its own `search_notes` / `read_note` take other arguments) |
-| The learn button | the note reader: questions proposed, approved, saved in `.learn/` | not yet |
-| The copy on the Spark | Settings → Backup → "Copy for training" | not yet |
+| The tools and the block | `plugins/semantic_search/notes_protocol.py`, on with `semantic_search.notes_protocol: true`; checked identical to `protocol.py` | `src/main/notes-protocol.ts`, Settings → Chat → "Notes as a model trained on them expects"; checked identical to `protocol.py`, and its answers byte-identical to `library.py`'s on the same library (exact, tags, read) |
+| The learn button | the note reader: questions proposed, approved, saved in `.learn/` | not yet (Hermes' writes the same files) |
+| The copy on the Spark | Settings → Backup → "Copy for training" | not needed: Hermes makes it |
 
 ## Marking notes to learn from
 
