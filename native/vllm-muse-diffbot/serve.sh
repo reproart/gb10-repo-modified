@@ -53,6 +53,12 @@ if [ -n "$LORAS" ]; then
   lora_args="--enable-lora --max-lora-rank $cap --max-loras ${#lora_names[@]} --lora-modules"
   for n in "${lora_names[@]}"; do lora_args+=" $n=/root/.cache/loras/$n"; done
   EXTRA_ARGS="${EXTRA_ARGS:+$EXTRA_ARGS }$lora_args"
+  # vLLM wraps each LoRA layer (the base layer goes inside the wrapper). Their last-layer skip
+  # finds layer 51's FFN by module identity and stops the start on the wrapper ("gate_up_proj
+  # of layer 51 has 0 W4A4 entries"), so it goes, with the head skip it comes with (their notes:
+  # both off together). Their joined norm + FFN kernel (n87) checks its mark on the layer, which
+  # the wrapper lacks, and falls back to the layer's forward by itself: where vLLM adds the LoRA.
+  export G15_SKIP51="${G15_SKIP51:-0}" G15_SKIPHEAD="${G15_SKIPHEAD:-0}"
 fi
 
 if [ "${DRY_RUN:-0}" != 1 ]; then
