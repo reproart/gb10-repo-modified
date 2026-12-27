@@ -34,6 +34,7 @@ import datetime
 import json
 import os
 import sys
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -66,6 +67,8 @@ class Note:
     tags: set
     #: (line with spaces collapsed, who wrote in it) for the lines someone else than the user wrote in
     others: list = field(default_factory=list)
+    #: the file's own path inside the library (id is its NFC form)
+    path: str = ""
 
     @property
     def date(self) -> str:
@@ -102,17 +105,24 @@ def read_note_file(root: Path, rel: str, st) -> Note:
                         [hs.name_of(w) if w else "the user" for w in who],
                     )
                 )
-    folder, _, name = rel.rpartition("/")
+    # macOS often hands names (and some texts) over decomposed (NFD: "й" as "и" + a mark); the model writes NFC
+    rel_nfc, text = _nfc(rel), _nfc(text)
+    folder, _, name = rel_nfc.rpartition("/")
     return Note(
-        id=rel,
+        id=rel_nfc,
         title=os.path.splitext(name)[0],
         folder=folder,
         mtime_ns=st.st_mtime_ns,
         size=st.st_size,
         text=text,
         tags=hs.tags_of(text),
-        others=others,
+        others=[(_nfc(line), who) for line, who in others],
+        path=rel,
     )
+
+
+def _nfc(text: str) -> str:
+    return unicodedata.normalize("NFC", text)
 
 
 def _fold(text: str) -> str:
@@ -143,8 +153,10 @@ class Library:
                 if st.st_size > MAX_FILE_BYTES:
                     self.skipped_large += 1
                     continue
-                rel = path.relative_to(self.root).as_posix()
-                self.notes[rel] = read_note_file(self.root, rel, st)
+                note = read_note_file(
+                    self.root, path.relative_to(self.root).as_posix(), st
+                )
+                self.notes[note.id] = note
         self.chunks: list = []  # dicts: note, section, section_index, text, embed_text
         self.spans: dict = {}  # note id -> (start, count) in chunks
         for rel, note in self.notes.items():
@@ -356,7 +368,7 @@ class Library:
 
     def find(self, ref: str) -> Note | None:
         """A note by id, or by title / file name when that names exactly one."""
-        ref = ref.strip().strip("/")
+        ref = _nfc(ref.strip().strip("/"))
         if ref in self.notes:
             return self.notes[ref]
         same = [
@@ -468,7 +480,15 @@ def main():
     c.add_argument("tool")
     c.add_argument("args", help="JSON")
     a = ap.parse_args()
-    lib = Library(a.dir, model=None if a.words_only else potion.load())
+    try:
+        lib = Library(a.dir, model=None if a.words_only else potion.load())
+    except FileNotFoundError as e:
+        sys.exit(
+            f"{e}.\nCopy the iA Writer library here first, from the Mac (or let Rebox / Hermes do it), e.g.:\n"
+            f"  ssh <spark> mkdir -p {a.dir}\n"
+            f"  rsync -a --delete --exclude '.*/' --exclude '*.backup' \\\n"
+            f'    "$HOME/Library/Mobile Documents/27N4MQEA55~pro~writer/Documents/" <spark>:{a.dir}/'
+        )
     if a.cmd == "stats":
         print(json.dumps(lib.stats(), ensure_ascii=False, indent=1))
         if lib.placeholders:

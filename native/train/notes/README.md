@@ -13,7 +13,7 @@ adapter works in either.
 | Step | State |
 |---|---|
 | Protocol: `search_notes` (meaning + words, exact text, tags) and `read_note`, the system block | done (`protocol.py`, `PROTOCOL.md`) |
-| The library: the copy of the folder, Hermes' chunks / hybrid search / authorship, exact search, tags | done (`library.py`, `hermes_search.py`, `potion.py`; `test_library.py`, 27 checks) |
+| The library: the copy of the folder, Hermes' chunks / hybrid search / authorship, exact search, tags | done (`library.py`, `hermes_search.py`, `potion.py`; `test_library.py`, 28 checks) |
 | The copy on the Spark, made by Rebox or Hermes on the Mac | the clients' side (`PROTOCOL.md`, last section) |
 | Questions from the notes marked `#learn` (Muse writes them, the answer keys are words of the note) | next |
 | Collection and eval: `../hooks/collect.py` with this library and protocol | next |
