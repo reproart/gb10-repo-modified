@@ -311,7 +311,7 @@ a model server's CUDA allocations, in nobody's RSS) and the process list who.
 run lost its engine to earlyoom with 1015 MiB available and 6 GiB of swap in
 use; nothing else was running that anyone knew of.
 
-Every server here (`./serve.sh`, `vllm-b12x/`, `sglang-inkling/`, `vllm-inkling/`, `vllm-ling/`, `vllm-ernie/`, `vllm-flash-ar/`, `vllm-nemochonk/`, `vllm-muse-glimmer/`, `tensorfold-dsv41/`,
+Every server here (`./serve.sh`, `vllm-b12x/`, `sglang-inkling/`, `vllm-inkling/`, `vllm-ling/`, `vllm-ernie/`, `vllm-flash-ar/`, `vllm-nemochonk/`, `vllm-muse-glimmer/`, `vllm-muse-diffbot/`, `tensorfold-dsv41/`,
 `vllm-dsv41/`, `tensorfold-glm53/`, `llamacpp/`) now runs `mem-prep.sh prep`
 before it starts, on both nodes for the pairs: with the GPU idle, it drops
 the page cache and compacts free memory, and prints a line with how much is
@@ -1087,6 +1087,15 @@ The handbook (Russian): [`docs/muse-glimmer.md`](docs/muse-glimmer.md).
 
 `lora/edit_to_lora.py` turns any directional edit into such an adapter: the first tool for
 LoRA "hooks" of our own. Published single-stream speed 32-77 tok/s, depending on setup.
+
+[`vllm-muse-diffbot/`](vllm-muse-diffbot/README.md) runs Diffbot's serving stack for the same
+model beside it (`diffbot/Muse-Glimmer-1.5-30B`, Apache-2.0, fetched at a pinned revision):
+- FP8 and NVFP4 kernels for long prompts;
+- its own agentic-coding drafter with draft trees;
+- no LoRA.
+
+On the NVIDIA forum's one-Spark comparison it prefills 512K about 5x faster than tonyd2wild's
+stack.
 
 Adapters of our own train on the Spark (`train/`): Meta's NVFP4 weights dequantized to BF16,
 the MLP inputs rounded as vLLM rounds them, LoRA r16 on 364 modules at ~94 tok/s and 70 GiB

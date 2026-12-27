@@ -34,6 +34,8 @@
 - **vLLM в Docker** (`vllm-muse-glimmer/`) — Muse Glimmer 1.5 30B NVFP4 от Meta с LoRA-адаптерами
   поверх официальных весов и обучением своих LoRA на Spark; всё по модели — справочник
   [`docs/muse-glimmer.md`](docs/muse-glimmer.md).
+- **vLLM в Docker** (`vllm-muse-diffbot/`) — та же модель на стеке Diffbot (FP8/NVFP4-ядра для
+  длинных промптов, их черновик с деревьями; без LoRA), скачивается на зафиксированной ревизии.
 - **vLLM в Docker на двух Spark** (`vllm-ernie/`) — ERNIE 5.5 Flash Preview, с рантаймом jjang-ai или без.
 - **vLLM в Docker** (`vllm-flash-ar/`) — Flash-Next в int4 AutoRound от Intel
   (рецепт blazux → Saren-Arterius, ваша копия).
