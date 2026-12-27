@@ -426,10 +426,11 @@ class Library:
 
     def approved(self, note_id: str) -> list | None:
         """The questions the user approved for a note (PROTOCOL.md, "Marking notes to learn from"): the items of
-        .learn/<note path>.json in the library, or None when there is no such file."""
+        <note folder>/.learn/<file name>.json, or None when there is no such file."""
         note = self.notes[note_id]
         for rel in dict.fromkeys((note.path or note.id, note.id)):
-            f = self.root / LEARN_DIR / (rel + ".json")
+            folder, _, name = rel.rpartition("/")
+            f = self.root / folder / LEARN_DIR / (name + ".json")
             if f.is_file():
                 try:
                     data = json.loads(f.read_text(encoding="utf-8"))

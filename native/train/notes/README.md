@@ -71,7 +71,7 @@ Settings, from the environment:
   - general knowledge (no search: `../hooks/general.jsonl`);
   - traps (a personal question the notes do not answer: search, then say so).
 - **A "learn" button in the clients** tags a note `#learn` and can show the questions it would give, for
-  the user to approve. The approved ones are kept beside the note (`.learn/<note path>.json`, `PROTOCOL.md`)
+  the user to approve. The approved ones are kept beside the note (`<note folder>/.learn/<file name>.json`, `PROTOCOL.md`)
   and used instead of the model's. The note itself is not rewritten for training.
 - **The adapter learns the notes' subjects as of the copy.** Notes on a new subject may not be looked up
   until the next run, so collection and training are meant to be one command, run again as the library grows.
