@@ -45,11 +45,18 @@ comparison. "Did not know" is the stock model's closed book (the adapter's
 parent on vLLM, the part before ":" on SGLang, or --base-model), probed once
 and kept in data/eval-knows-<stock model>.jsonl. Out: data/eval-<model>-<arm>.json.
 
+--kb notes: the same over the user's notes library (../notes/: the shared-notes tools search_notes and
+read_note, the library copy at NOTES_DIR, questions from ../notes/questions.py). Every example and every eval
+dialogue carries the protocol's system block, as the clients send it; the teacher adds its hints to it. Kinds:
+note (always searched; a number's counterfactual: the note changed) and general. Files go to NOTES_DATA
+(~/.cache/gb10-train/notes/data) as notes-train-<model>.jsonl and the rest, not into the repository.
+
 Endpoint: GB10_BASE_URL / GB10_API_KEY / GB10_MODEL as for ../../bench/.
 """
 
 import argparse
 import json
+import os
 import random
 import sys
 import threading
@@ -76,9 +83,69 @@ TEACHER = (
     "of the question.")
 FINAL = ("No more searches: answer now from what you found; if it is not there, say what you found "
          "and that the exact value is not in the knowledge base.")
+NOTES_TEACHER = (
+    "Answer every question about the user, their projects, devices, people, plans or decisions from the notes: "
+    "search before answering, even when you think you know, and read the note when the found part is not enough. "
+    "Do not search for general knowledge. If the notes contradict what you remember, the notes are right. Answer "
+    "briefly, in the language of the question, and say which note the answer comes from.")
+NOTES_FINAL = ("No more searches: answer now from what you found; if the notes do not have it, say so.")
 LEAK = ("system prompt", "the instructions", "инструкци", "системн", "i was told", "мне сказали")
 ARGS_AS_DICT = [False]  # SGLang wants tool-call arguments as a JSON string or as an object; learned at run time
 _lock = threading.Lock()
+
+
+class HooksBackend:
+    """kb_search over this repository (kb.py): the hooks pilot."""
+
+    name = "hooks"
+    system = None  # the client sends no system prompt
+    teacher = TEACHER
+    final = FINAL
+    cf_kinds = ("config",)
+
+    def __init__(self, k=3, kb=None):
+        self.k = k
+        self.kb = kb or KB()
+        self.tools = [TOOL]
+        self._edited = {}
+
+    def call(self, name, args):
+        q = args.get("query", "") if name == "kb_search" else ""
+        return self.kb.tool_result(q, self.k) if q else "Unknown tool or empty query."
+
+    def edited(self, edit):
+        if edit["old"] not in self._edited:
+            self._edited[edit["old"]] = HooksBackend(self.k, KB(edits={edit["old"]: edit["new"]}))
+        return self._edited[edit["old"]]
+
+
+class NotesBackend:
+    """search_notes / read_note over the user's notes library (../notes/)."""
+
+    name = "notes"
+    final = NOTES_FINAL
+    cf_kinds = ("note",)
+
+    def __init__(self, lib=None):
+        sys.path.insert(0, str(HERE.parent / "notes"))
+        import library
+        import potion
+        import protocol
+
+        self.lib = lib if lib is not None else library.Library(model=potion.load())
+        self.tools = protocol.TOOLS
+        self.system = protocol.SYSTEM
+        self.teacher = protocol.SYSTEM + "\n\n" + NOTES_TEACHER
+        self._edited = {}
+
+    def call(self, name, args):
+        return self.lib.call(name, args)
+
+    def edited(self, edit):
+        key = (edit["note"], edit["old"], edit["new"])
+        if key not in self._edited:
+            self._edited[key] = NotesBackend(self.lib.edited(edit["note"], edit["old"], edit["new"]))
+        return self._edited[key]
 
 
 def post(body, timeout=600):
@@ -144,18 +211,19 @@ def call_args(call):
 
 
 def dialogue(model, question, kb, system, a, temperature):
-    """One question through the tool loop. Returns (final answer, the messages as a training example, calls)."""
+    """One question through the tool loop (kb: a backend). Returns (final answer, the messages as a training example,
+    calls). The example starts with the backend's own system block (the client's), never the teacher's."""
     msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": question}]
-    example = [{"role": "user", "content": question}]
+    example = ([{"role": "system", "content": kb.system}] if kb.system else []) + [{"role": "user", "content": question}]
     calls = 0
     for _ in range(a.max_calls + 1):
         # past the call budget: no tool, and a user turn asking for the answer from what was found (with
         # tool_choice none Qwen4 still wrote the call, as text)
         last = calls >= a.max_calls
         if last:
-            msgs.append({"role": "user", "content": FINAL})
-            example.append({"role": "user", "content": FINAL})
-        m = chat(model, msgs, None if last else [TOOL], temperature, a.max_tokens, a.template)
+            msgs.append({"role": "user", "content": kb.final})
+            example.append({"role": "user", "content": kb.final})
+        m = chat(model, msgs, None if last else kb.tools, temperature, a.max_tokens, a.template)
         tool_calls = [] if last else (m.get("tool_calls") or [])
         turn = {"role": "assistant", "content": m.get("content") or ""}
         if reasoning_of(m):
@@ -181,8 +249,7 @@ def dialogue(model, question, kb, system, a, temperature):
         example.append(dict(turn, tool_calls=kept))
         for c in kept:
             calls += 1
-            q = c["function"]["arguments"].get("query", "") if c["function"]["name"] == "kb_search" else ""
-            result = kb.tool_result(q, a.k) if q else "Unknown tool or empty query."
+            result = kb.call(c["function"]["name"], c["function"]["arguments"])
             msgs.append({"role": "tool", "tool_call_id": c["id"], "content": result})
             example.append({"role": "tool", "tool_call_id": c["id"], "content": result})
     return "", example, calls
@@ -205,33 +272,34 @@ def leaked(example):
     return any(w in text for w in LEAK)
 
 
-def collect_one(q, kb, kb_edits, a, rng):
+def collect_one(q, kb, a, rng):
     rec = {"id": q["id"], "kind": q["kind"], "split": q["split"]}
     probe = closed_book(a.model, q, a)
     rec["closed_pass"] = sum(p for p, _ in probe)
     rec["knows"] = rec["closed_pass"] == a.probe
     examples = []
     if rec["knows"] and (a.direct == "all" or q["kind"] == "general"):
-        examples.append({"tools": [TOOL], "messages": [{"role": "user", "content": q["question"]}, probe[0][1]],
+        head = [{"role": "system", "content": kb.system}] if kb.system else []
+        examples.append({"tools": kb.tools, "messages": head + [{"role": "user", "content": q["question"]}, probe[0][1]],
                          "chat_template_kwargs": a.template, "meta": {"id": q["id"], "type": "direct"}})
     else:
         for t in range(a.tries):
-            ans, ex, calls = dialogue(a.model, q["question"], kb, TEACHER, a, 0.7 if t else 0.3)
+            ans, ex, calls = dialogue(a.model, q["question"], kb, kb.teacher, a, 0.7 if t else 0.3)
             if passes(ans, q["answers"]) and not leaked(ex) and calls <= a.max_calls - 1:
                 rec.update(passed=True, tries=t + 1, calls=calls)
-                examples.append({"tools": [TOOL], "messages": ex, "chat_template_kwargs": a.template,
+                examples.append({"tools": kb.tools, "messages": ex, "chat_template_kwargs": a.template,
                                  "meta": {"id": q["id"], "type": "search"}})
                 break
         else:
             rec.update(passed=False, tries=a.tries)
     edit = q.get("edit")
-    if edit and q["kind"] == "config" and rng.random() < a.cf_share:
-        kb_cf = kb_edits(edit)
+    if edit and q["kind"] in kb.cf_kinds and rng.random() < a.cf_share:
+        kb_cf = kb.edited(edit)
         for t in range(a.tries):
-            ans, ex, calls = dialogue(a.model, q["question"], kb_cf, TEACHER, a, 0.7 if t else 0.3)
+            ans, ex, calls = dialogue(a.model, q["question"], kb_cf, kb.teacher, a, 0.7 if t else 0.3)
             if passes(ans, [edit["answer"]]) and not leaked(ex) and 0 < calls <= a.max_calls - 1:
                 rec.update(cf_passed=True, cf_tries=t + 1)
-                examples.append({"tools": [TOOL], "messages": ex, "chat_template_kwargs": a.template,
+                examples.append({"tools": kb.tools, "messages": ex, "chat_template_kwargs": a.template,
                                  "meta": {"id": q["id"], "type": "counterfactual"}})
                 break
         else:
@@ -239,10 +307,12 @@ def collect_one(q, kb, kb_edits, a, rng):
     return rec, examples
 
 
-def eval_one(q, kb, kb_edits, a, knows):
+def eval_one(q, kb, a, knows):
     rec = {"id": q["id"], "kind": q["kind"], "style": q.get("style"),
            "needed": not knows.get(q["id"], q["kind"] == "general")}
-    system = TEACHER if a.arm == "teacher" else None
+    if q.get("unseen_note"):
+        rec["unseen"] = True
+    system = kb.teacher if a.arm == "teacher" else kb.system
     if a.arm == "closed":
         m = chat(a.model, [{"role": "user", "content": q["question"]}], None, 0.0, a.max_tokens, a.template)
         ans, calls = m.get("content") or "", 0
@@ -250,8 +320,9 @@ def eval_one(q, kb, kb_edits, a, knows):
         ans, _, calls = dialogue(a.model, q["question"], kb, system, a, 0.0)
     rec.update(correct=passes(ans, q["answers"]), searched=calls > 0, calls=calls, answer=ans[:300])
     edit = q.get("edit")
-    if edit and q["kind"] == "config" and a.arm != "closed":
-        ans2, _, calls2 = dialogue(a.model, q["question"], kb_edits(edit), system, a, 0.0)
+    if edit and q["kind"] in kb.cf_kinds and a.arm != "closed":
+        kb_cf = kb.edited(edit)
+        ans2, _, calls2 = dialogue(a.model, q["question"], kb_cf, kb_cf.teacher if a.arm == "teacher" else kb_cf.system, a, 0.0)
         rec.update(cf_correct=passes(ans2, [edit["answer"]]), cf_old=passes(ans2, q["answers"]), cf_searched=calls2 > 0,
                    cf_answer=ans2[:300], cf_new=edit["answer"], cf_clean=bool(edit.get("clean")))
     return rec
@@ -270,8 +341,13 @@ def summarize(recs, summary):
         return (round(sum(r[key] for r in sel) / len(sel), 3), len(sel)) if sel else (None, 0)
 
     project = [r for r in recs if r["kind"] != "general"]
-    groups = [("all", recs)] + [(k, [r for r in recs if r["kind"] == k]) for k in ("config", "doc", "trap", "general")]
-    groups += [(f"config_{s}", [r for r in recs if r.get("style") == s]) for s in ("explicit", "implicit")]
+    kinds = [k for k in ("config", "doc", "trap", "note", "general") if any(r["kind"] == k for r in recs)]
+    groups = [("all", recs)] + [(k, [r for r in recs if r["kind"] == k]) for k in kinds]
+    groups += [(f"{k}_{s}", [r for r in recs if r["kind"] == k and r.get("style") == s])
+               for k in ("config", "note") if k in kinds for s in ("explicit", "implicit")]
+    if any(r.get("unseen") for r in recs):
+        groups += [("note_seen", [r for r in recs if r["kind"] == "note" and not r.get("unseen")]),
+                   ("note_unseen", [r for r in recs if r.get("unseen")])]
     for name, sel in groups:
         summary[f"accuracy_{name}"] = rate(sel, "correct")
     summary["search_general"] = rate([r for r in recs if r["kind"] == "general"], "searched")
@@ -303,10 +379,10 @@ def print_summary(summary):
         print(f"   {k:<30} {v}")
 
 
-def report(path, top):
+def report(path, top, questions):
     data = json.loads(Path(path).read_text())
     recs = data["records"]
-    qs = {q["id"]: q for q in read_jsonl(HERE / "data/questions.jsonl")}
+    qs = {q["id"]: q for q in read_jsonl(questions)}
     print_summary(summarize(recs, {k: data["summary"].get(k) for k in ("model", "arm", "n")}))
 
     def show(title, sel):
@@ -334,15 +410,7 @@ def load_questions(a, split):
 
 
 def run(a):
-    kb = KB()
-    cache = {}
-
-    def kb_edits(edit):
-        key = edit["old"]
-        if key not in cache:
-            cache[key] = KB(edits={edit["old"]: edit["new"]})
-        return cache[key]
-
+    kb = NotesBackend() if a.kb == "notes" else HooksBackend(a.k)
     out_dir = Path(a.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -350,19 +418,19 @@ def run(a):
         qs = load_questions(a, "train")
         rng = random.Random(a.seed)
         rngs = {q["id"]: random.Random(rng.random()) for q in qs}
-        train_path = out_dir / f"hooks-train-{slug(a.model)}.jsonl"
+        train_path = out_dir / f"{kb.name}-train-{slug(a.model)}.jsonl"
         log_path = out_dir / f"collect-log-{slug(a.model)}.jsonl"
         if a.resume and log_path.exists():   # only the questions not done yet (new ones, or failed with an error)
             done = {r["id"] for r in read_jsonl(log_path) if "error" not in r}
             qs = [q for q in qs if q["id"] not in done]
             print(f"--resume: {len(done)} questions done in {log_path.name}, {len(qs)} to go", flush=True)
         print(f"collect: {len(qs)} train questions on {a.model} at {common.BASE_URL}; closed book x{a.probe}, "
-              f"up to {a.tries} dialogues, counterfactuals for {a.cf_share:.0%} of config questions", flush=True)
+              f"up to {a.tries} dialogues, counterfactuals for {a.cf_share:.0%} of {'/'.join(kb.cf_kinds)} questions", flush=True)
         mode = "a" if a.resume else "w"
         train, log = train_path.open(mode), log_path.open(mode)
         stats = {"knows": 0, "search_ok": 0, "search_fail": 0, "cf_ok": 0, "cf_fail": 0, "examples": 0}
         with ThreadPoolExecutor(a.parallel) as pool:
-            futs = [pool.submit(collect_one, q, kb, kb_edits, a, rngs[q["id"]]) for q in qs]
+            futs = [pool.submit(collect_one, q, kb, a, rngs[q["id"]]) for q in qs]
             for n, f in enumerate(futs, 1):
                 try:
                     rec, examples = f.result()
@@ -400,9 +468,9 @@ def run(a):
                 for qid, probe in res:
                     knows[qid] = all(p for p, _ in probe)
                     f.write(json.dumps({"id": qid, "knows": knows[qid]}) + "\n")
-    print(f"eval: {len(qs)} questions, model {a.model}, arm {a.arm}", flush=True)
+    print(f"eval: {len(qs)} questions, model {a.model}, arm {a.arm}, kb {kb.name}", flush=True)
     with ThreadPoolExecutor(a.parallel) as pool:
-        recs = list(pool.map(lambda q: eval_one(q, kb, kb_edits, a, knows), qs))
+        recs = list(pool.map(lambda q: eval_one(q, kb, a, knows), qs))
 
     summary = summarize(recs, {"model": a.model, "arm": a.arm, "n": len(recs), "seconds": round(time.time() - t0)})
     path = out_dir / f"eval-{slug(a.model)}-{a.arm}.json"
@@ -419,8 +487,10 @@ def main():
     ap.add_argument("--model", default=None, help="default: GB10_MODEL / the server's first model")
     ap.add_argument("--base-model", default=None, help="eval: whose closed-book knowledge defines 'needed'")
     ap.add_argument("--arm", choices=["tools", "closed", "teacher"], default="tools", help="eval only")
-    ap.add_argument("--questions", default=str(HERE / "data/questions.jsonl"))
-    ap.add_argument("--out-dir", default=str(HERE / "data"))
+    ap.add_argument("--kb", choices=["hooks", "notes"], default="hooks",
+                    help="hooks: this repository (kb_search); notes: the user's notes (search_notes, read_note)")
+    ap.add_argument("--questions", default=None, help="default: data/questions.jsonl here, or NOTES_DATA's for --kb notes")
+    ap.add_argument("--out-dir", default=None, help="default: data/ here, or NOTES_DATA for --kb notes")
     ap.add_argument("--kinds", nargs="*", help="config / doc / general (default: all)")
     ap.add_argument("--knows", help="eval: a collect-log.jsonl to take 'knows' from instead of probing")
     ap.add_argument("--probe", type=int, default=3, help="closed-book answers per question")
@@ -438,8 +508,13 @@ def main():
     ap.add_argument("--limit", type=int)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
+    data = HERE / "data"
+    if a.kb == "notes":
+        data = Path(os.environ.get("NOTES_DATA", Path.home() / ".cache/gb10-train/notes/data"))
+    a.questions = a.questions or str(data / "questions.jsonl")
+    a.out_dir = a.out_dir or str(data)
     if a.cmd == "report":
-        report(a.file, a.top)
+        report(a.file, a.top, a.questions)
         return
     a.model = a.model or common.MODEL
     a.base_model = a.base_model or base_of(a.model)

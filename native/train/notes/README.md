@@ -15,8 +15,9 @@ adapter works in either.
 | Protocol: `search_notes` (meaning + words, exact text, tags) and `read_note`, the system block | done (`protocol.py`, `PROTOCOL.md`) |
 | The library: the copy of the folder, Hermes' chunks / hybrid search / authorship, exact search, tags | done (`library.py`, `hermes_search.py`, `potion.py`; `test_library.py`, 28 checks) |
 | The copy on the Spark, made by Rebox or Hermes on the Mac | the clients' side (`PROTOCOL.md`, last section) |
-| Questions from the notes marked `#learn` (Muse writes them, the answer keys are words of the note) | next |
-| Collection and eval: `../hooks/collect.py` with this library and protocol | next |
+| Questions from the selected notes (Muse writes them, the answer keys are words of the note) | done (`questions.py`) |
+| Collection and eval: `../hooks/collect.py --kb notes` with this library and protocol | done (`test_pipeline_stub.py`, 17 checks on a stand-in server) |
+| First run on the real library (2026-12-27: 300 notes, 4,966 chunks, 12 folders, no `#learn` yet) | next |
 | Training and serving: as `hooks` (`../../vllm-muse-glimmer/train/sft.sh`, `LORAS=notes=...` on either Muse server) | after |
 
 ## Use
@@ -29,7 +30,18 @@ python3 library.py search --exact "AB-1234"
 python3 library.py search --tags "#trip" "-#done"
 python3 library.py read "Путешествия/Грузия 2027.md"
 python3 test_library.py
+python3 test_pipeline_stub.py
+
+# with a Muse server up (either; no adapter needed), from here:
+python3 questions.py make --select all --limit 30     # a trial: 30 windows, look at the questions
+python3 questions.py make --select all                # ~3 windows a note: ~900 for 300 notes
+python3 ../hooks/collect.py eval --kb notes           # the stock model with the tools: the baseline
+python3 ../hooks/collect.py collect --kb notes        # -> NOTES_DATA/notes-train-<model>.jsonl
+python3 ../hooks/collect.py report --kb notes "$HOME/.cache/gb10-train/notes/data/eval-muse-glimmer-tools.json"
 ```
+
+`questions.py make --select` takes `learn` (the default: notes tagged `#learn`), `all`, `tags:#a,#b` or
+`folders:A,B`; several add up. Every question records its note, its section and its split.
 
 Settings, from the environment:
 
@@ -38,6 +50,7 @@ Settings, from the environment:
 | `NOTES_DIR` | `~/.cache/gb10-train/notes/library` | the copy of the library |
 | `NOTES_CACHE` | `~/.cache/gb10-train/notes/index.npz` | the vectors, per file by size and mtime |
 | `NOTES_LEARN_TAG` | `learn` | the tag that marks the notes questions are made from |
+| `NOTES_DATA` | `~/.cache/gb10-train/notes/data` | questions, collection logs, examples, evals |
 | `GB10_POTION_DIR` | `~/.cache/gb10-train/models/potion-multilingual-128M` | the embedding model |
 
 ## Design

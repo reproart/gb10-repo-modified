@@ -1,5 +1,7 @@
 # The "hooks" pilot: an adapter that knows when to look things up
 
+`collect.py --kb notes` runs the same collection and eval over the user's notes library: `../notes/`.
+
 The idea and its reasons: [`../../docs/research-notes.md`](../../docs/research-notes.md)
 (§1.1, §1.5, §11). In short: teach a LoRA not the facts of a niche but when to
 search a knowledge base for them and what to ask; the facts stay in the base,
