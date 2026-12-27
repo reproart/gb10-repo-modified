@@ -314,6 +314,7 @@ def make(a):
                 else ("en" if native == "ru" else "ru")
             )
             jobs.append((nid, path, text, lang, random.Random(rng.random())))
+    rng.shuffle(jobs)  # a --limit trial samples the whole library, not the first notes by name
     if a.limit:
         jobs = jobs[: a.limit]
     print(
