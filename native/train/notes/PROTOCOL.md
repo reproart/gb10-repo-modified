@@ -90,12 +90,14 @@ An unknown id gives `{"error": "No note 'x': use an id from search_notes."}`.
 - Send `protocol.TOOLS` and `protocol.SYSTEM` as they are, and answer the tools as above. `library.py` is the
   reference: `python3 library.py call search_notes '{"query": "..."}'` prints the answer for any arguments.
 - Keep the library copy current on the Spark (below).
+- A client's own notes outside the folder may come through the same two tools, with an id that is not a path
+  (Rebox: `rebox:<id>`, folder `Rebox`): the model learns two tools, and a third would be one it never saw.
 
 Where the clients stand (2026-12-27):
 
-| | Hermes (`reproart/hermes-agent`, `main` since 3f680ef7) | Rebox (`reproart/rebox`, 0.1.146, `main` 098de9d1) |
+| | Hermes (`reproart/hermes-agent`, `main` since 3f680ef7) | Rebox (`reproart/rebox`, 0.1.146, `main` 25dbc104) |
 |---|---|---|
-| The tools and the block | `plugins/semantic_search/notes_protocol.py`, on with `semantic_search.notes_protocol: true`; checked identical to `protocol.py` | `src/main/notes-protocol.ts`, Settings → Chat → "Notes as a model trained on them expects"; checked identical to `protocol.py`, and its answers byte-identical to `library.py`'s on the same library (exact, tags, read) |
+| The tools and the block | `plugins/semantic_search/notes_protocol.py`, on with `semantic_search.notes_protocol: true`; checked identical to `protocol.py` | `src/main/notes-protocol.ts`, Settings → Chat → "Notes as a model trained on them expects"; checked identical to `protocol.py`, and its answers byte-identical to `library.py`'s on the same library (exact, tags, read). The notes saved in the app come through the same two tools (ids `rebox:…`, folder `Rebox`) |
 | The learn button | the note reader: questions proposed, approved, saved in `.learn/` | not yet (Hermes' writes the same files) |
 | The copy on the Spark | Settings → Backup → "Copy for training" | not needed: Hermes makes it |
 
