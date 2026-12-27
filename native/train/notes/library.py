@@ -551,7 +551,7 @@ def main():
         sys.exit(
             f"{e}.\nCopy the iA Writer library here first, from the Mac (or let Rebox / Hermes do it), e.g.:\n"
             f"  ssh <spark> mkdir -p {a.dir}\n"
-            f"  rsync -a --delete --include '.learn/***' --exclude '.*/' --exclude '*.backup' \\\n"
+            f"  rsync -a --delete --include '.learn/' --exclude '.*/' --exclude '*.backup' \\\n"
             f'    "$HOME/Library/Mobile Documents/27N4MQEA55~pro~writer/Documents/" <spark>:{a.dir}/'
         )
     if a.cmd == "stats":
