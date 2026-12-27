@@ -91,6 +91,14 @@ An unknown id gives `{"error": "No note 'x': use an id from search_notes."}`.
   reference: `python3 library.py call search_notes '{"query": "..."}'` prints the answer for any arguments.
 - Keep the library copy current on the Spark (below).
 
+Where the clients stand (2026-12-27):
+
+| | Hermes (`reproart/hermes-agent`, branch `claude/notes-learn-button`) | Rebox |
+|---|---|---|
+| The tools and the block | `plugins/semantic_search/notes_protocol.py`, on with `semantic_search.notes_protocol: true`; checked identical to `protocol.py` | not yet (its own `search_notes` / `read_note` take other arguments) |
+| The learn button | the note reader: questions proposed, approved, saved in `.learn/` | not yet |
+| The copy on the Spark | Settings → Backup → "Copy for training" | not yet |
+
 ## Marking notes to learn from
 
 A client's "learn" button on a note does two things.
