@@ -95,7 +95,7 @@ An unknown id gives `{"error": "No note 'x': use an id from search_notes."}`.
 
 A client's "learn" button on a note does two things.
 
-1. **Adds the tag `#learn`** to the note: a normal edit, which Hermes marks as its own. `questions.py make`
+1. **Adds the tag `#learn`** to the note, on a line of its own at the end: the user's edit (they pressed the button). `questions.py make`
    (default `--select learn`) takes the notes with it.
 2. **Optionally, shows the questions that note would give, for the user to approve.** The client asks its model
    with the writer prompt of `questions.py` (Hermes: `hermes_cli/note_learn.py`, the same rules for a whole note) and the note as the
