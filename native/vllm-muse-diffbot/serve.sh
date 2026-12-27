@@ -66,6 +66,7 @@ MODELS_DIR="$MODELS_DIR" API_KEY="$API_KEY" PORT="$PORT" BIND="$HOST" SERVED="$S
   CACHE_DIR="$CACHE_DIR" REPLACE=1 bash "$theirs"
 [ "${DRY_RUN:-0}" = 1 ] && exit 0
 echo "Diffbot's Muse Glimmer stack: http://$HOST:$PORT/v1, model $SERVED; for ../bench: $key_hint"
+echo "  every request needs the key (Authorization: Bearer ...); vLLM's log says port 8000: the container's, mapped to $PORT"
 [ "$DETACH" = 1 ] && { echo "background: docker logs -f $NAME; stop: docker rm -f $NAME"; exit 0; }
 trap 'echo; echo "stopping $NAME"; docker stop -t 30 "$NAME" >/dev/null 2>&1 || true; docker rm -f "$NAME" >/dev/null 2>&1 || true' INT TERM
 docker logs -f "$NAME"
