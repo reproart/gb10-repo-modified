@@ -46,7 +46,8 @@ python3 collect.py collect                   # -> data/hooks-train-muse-glimmer.
 ./train/sft.sh --data ../train/hooks/data/hooks-train-muse-glimmer.jsonl --name hooks --seq-len 8192
 NO_VIDEO=1 LORAS="hooks=$HOME/.cache/gb10-train/runs/hooks/adapter" ./serve.sh
 # from native/train/hooks:
-python3 collect.py eval --model hooks        # vLLM serves the adapter under its own name
+python3 collect.py eval --model hooks        # vLLM serves the adapter under its own name; ends with
+                                             # ../../bench/kl_check.py: KL to the base on neutral text
 GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../../bench/lora_check.py hooks --max-tokens 600
 ```
 

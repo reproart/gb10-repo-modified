@@ -15,6 +15,7 @@
 """
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -57,6 +58,11 @@ class Stub(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         SEEN.append(body)
+        if "prompt" in body:   # bench/kl_check.py: two candidates a word, the adapter a little off the base
+            p = 0.7 if body["model"] == "hooks" else 0.8
+            pos = {"11": {"logprob": math.log(p), "rank": 1}, "12": {"logprob": math.log(1 - p - 0.05), "rank": 2}}
+            self.send({"choices": [{"text": "x", "prompt_logprobs": [None] + [pos] * len(body["prompt"].split())}]})
+            return
         msgs = body["messages"]
         q = next(m["content"] for m in msgs if m["role"] == "user")
         if "France" in q:
@@ -138,6 +144,10 @@ def main():
         check("its 'did not know' is the parent's closed book", (tmp / "eval-knows-muse-glimmer.jsonl").exists()
               and any(b["model"] == "muse-glimmer" and not b.get("tools") for b in SEEN)
               and (tmp / "eval-hooks-tools.json").exists(), str(sorted(p.name for p in tmp.iterdir())))
+        s = json.loads((tmp / "eval-hooks-tools.json").read_text())["summary"]
+        check("the KL check against the parent: in the summary, the control at zero",
+              s.get("kl_to_base", [0])[0] > 0.004 and s.get("kl_noise") == [0.0, s["kl_noise"][1]]
+              and s.get("top1_with_base", [0])[0] == 1.0 and "kl_to_base" in r.stdout, str(s))
     finally:
         srv.shutdown()
         shutil.rmtree(tmp, ignore_errors=True)
