@@ -311,7 +311,7 @@ a model server's CUDA allocations, in nobody's RSS) and the process list who.
 run lost its engine to earlyoom with 1015 MiB available and 6 GiB of swap in
 use; nothing else was running that anyone knew of.
 
-Every server here (`./serve.sh`, `vllm-b12x/`, `sglang-inkling/`, `sglang-inkling-diffbot/`, `vllm-inkling/`, `vllm-ling/`, `vllm-ernie/`, `vllm-flash-ar/`, `vllm-nemochonk/`, `vllm-muse-glimmer/`, `vllm-muse-diffbot/`, `tensorfold-dsv41/`,
+Every server here (`./serve.sh`, `vllm-b12x/`, `sglang-inkling/`, `sglang-inkling-diffbot/`, `vllm-inkling/`, `vllm-ling/`, `vllm-ernie/`, `vllm-flash-ar/`, `vllm-nemochonk/`, `vllm-nemochonk-sojufx/`, `vllm-muse-glimmer/`, `vllm-muse-diffbot/`, `tensorfold-dsv41/`,
 `vllm-dsv41/`, `tensorfold-glm53/`, `llamacpp/`) now runs `mem-prep.sh prep`
 before it starts, on both nodes for the pairs: with the GPU idle, it drops
 the page cache and compacts free memory, and prints a line with how much is
@@ -1069,6 +1069,16 @@ switched off:
 | Aggregate at 16 streams | 232 tok/s |
 | Prefill | ~3,000 tok/s up to 101K tokens |
 | Time to first token | 300 ms |
+
+[`vllm-nemochonk-sojufx/`](vllm-nemochonk-sojufx/README.md) runs sojufx's recipe beside it
+(Apache-2.0, cloned at a pinned commit, not copied), with the same port, model id and no key:
+- his NVFP4 checkpoint (66.3 GB), with the trunk quantized to NVFP4 at load;
+- his sparse 4-bit expert kernel for decode;
+- an FP8 head with a 2-bit screen, MTP 1, adaptive top-k experts;
+- 4 requests at once.
+
+By his README (not measured here): 91.9 tok/s at one stream, 204 at four, prefill ~4,540 tok/s.
+His KL is 0.089 to his own BF16-trunk reference, not to stock.
 
 Russian prose and quality are not measured yet. `bench/` now falls back to a top-level
 `reasoning_effort` when a server refuses `chat_template_kwargs`, as this one does.
