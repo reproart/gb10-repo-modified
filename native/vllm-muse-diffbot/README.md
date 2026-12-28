@@ -32,7 +32,7 @@ Nothing of Diffbot's is copied into this repository.
 ./serve.sh                       # the first start compiles kernels: 5-7 minutes
 python3 ../bench/perf.py         # the same benches as for ../vllm-muse-glimmer
 ./fetch.sh lora; LORAS=uncensored ./serve.sh   # optional: grumd0's adapter as model "muse-glimmer-uncensored"
-./test-lane.sh                   # serve.sh against stand-ins (25 checks)
+./test-lane.sh                   # serve.sh against stand-ins (26 checks)
 ```
 
 ## Pins
@@ -62,6 +62,7 @@ All in `config.sh`; each can be set from the shell.
 | `MAX_SEQS` | 16 | requests at once; their draft trees cover the first 4 |
 | `DRAFTER` | `diffbot` | `diffbot` (theirs, 23 drafts, draft trees), `meta` (Meta's, 15 drafts; `./fetch.sh draft`) or a folder |
 | `NUM_SPEC` | 23 / 15 | drafts a step, by `DRAFTER`; their verify kernels take 23 or 15 |
+| `TEMPLATE_DATE` | 0 | 0: without the template's "Current date: <today>." (it opens every prompt, so at midnight the prefix cache of every conversation is lost); a client wanting the date sends `chat_template_kwargs.current_date` or puts it in its system prompt. 1: the template's date from the server's clock |
 | `LORAS` | empty | adapters through vLLM's LoRA (below; ~22% slower prompts for every request while set): `uncensored` (grumd0's, model `muse-glimmer-uncensored`; `./fetch.sh lora`), `hooks` (ours, model `hooks`), both comma-separated, or `name=dir,...` of PEFT adapters; copied under `CACHE_DIR/loras/` |
 | `UNCENSORED_DIR`, `HOOKS_DIR` | `/models/grumd0/…-OpenUncensored-LoRA`, `~/.cache/gb10-train/runs/hooks/adapter` | the folders of the short names |
 | `NAME` | `gb10-vllm-muse-diffbot` | the container |

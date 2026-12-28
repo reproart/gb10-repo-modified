@@ -143,6 +143,13 @@ API_KEY="${API_KEY:-}"
 # 1: docker run -d --restart unless-stopped (logs: docker logs -f $CONTAINER_NAME;
 # stop: docker rm -f $CONTAINER_NAME); 0: in the foreground, Ctrl-C stops it.
 DETACH="${DETACH:-0}"
+# The chat template's "Current date: <today>." (Muse Glimmer 1.5's, from the server's clock),
+# in the system block at the very start of every prompt: the date turning over at midnight
+# changes the first tokens, so the prefix cache of a long conversation is lost and its whole
+# prompt filled again. 0: left out (vLLM's --default-chat-template-kwargs current_date ""),
+# the prefix stays the same; a client that wants the date sends chat_template_kwargs.current_date
+# or writes it in its own system prompt. 1: the template's own date.
+TEMPLATE_DATE="${TEMPLATE_DATE:-0}"
 EXTRA_ARGS="${EXTRA_ARGS:-}"
 EXTRA_ENV="${EXTRA_ENV:-}"
 

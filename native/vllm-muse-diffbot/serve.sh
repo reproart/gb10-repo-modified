@@ -32,6 +32,9 @@ done
 [ -f "$DRAFT_DIR/config.json" ] || {
   echo "no drafter at $DRAFT_DIR (DRAFTER=$DRAFTER)$([ "$DRAFTER" = meta ] && echo ": $DB_ROOT/fetch.sh draft")" >&2; exit 1; }
 
+# No date in the prompt's first tokens (config.sh); their script splits EXTRA_ARGS on spaces
+[ "$TEMPLATE_DATE" = 1 ] || EXTRA_ARGS="${EXTRA_ARGS:+$EXTRA_ARGS }--default-chat-template-kwargs {\"current_date\":\"\"}"
+
 # Adapters: checked here, copied under CACHE_DIR/loras/ below (mounted as /root/.cache in theirs)
 lora_names=(); lora_dirs=()
 if [ -n "$LORAS" ]; then
