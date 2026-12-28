@@ -24,6 +24,9 @@
 - **SGLang в Docker** (`sglang-inkling/`) — Inkling-2-Mini от Thinking
   Machines: её поддержка пока только в открытом PR SGLang, поэтому образ
   LMSYS, а не наш venv.
+- **SGLang в Docker** (`sglang-inkling-diffbot/`) — та же Inkling-2-Mini на рецепте Diffbot
+  (их ядра поверх того же образа, их драфт t5a для агентного кода), скачивается на
+  зафиксированной ревизии; наш переключатель рассуждений добавлен (§4.11a).
 - **vLLM в Docker** (`vllm-inkling/`) — та же Inkling-2-Mini на vLLM, для
   сравнения движков.
 - **vLLM в Docker** (`vllm-ling/`) — Ling-3.2-air (NVFP4 W4A16).
@@ -731,6 +734,23 @@ HumanEval 159/164 (у vLLM 158). Минус SGLang: пока идёт длинн
 (LoRA от OpenUncensored, слитая в `/models/OpenUncensored/Inkling-2-Mini-Uncensored`,
 см. `vllm-inkling/README.md`) запускаются через `MODEL_DIR=...` в обоих
 движках.
+
+**Рецепт Diffbot рядом** ([`sglang-inkling-diffbot/`](sglang-inkling-diffbot/README.md)).
+Тот же образ и те же веса. Сверху их ядра и их драфт t5a: DFlash2, дообученный на агентном коде.
+По их карточке (у нас ещё не замерено): префилл 35K 5827 tok/s, у стокового SGLang 3205;
+декод 101 tok/s при 2K и 71 при 32K. Памяти они берут 0.82, хосту остаётся ~20 ГБ. Порт,
+имя модели и отсутствие ключа как здесь, переключатель рассуждений наш:
+
+```bash
+cd sglang-inkling-diffbot
+./fetch.sh                      # их репозиторий (~1,6 ГБ) и база 1fb4134b: жёсткие ссылки на наши веса
+./serve.sh                      # PROFILE=agentic (262K); первый старт компилирует 15–25 мин
+PROFILE=long ./serve.sh         # 1M контекста и картинки
+MEM=0.6 ./serve.sh              # меньше памяти под SGLang
+```
+
+Русскую прозу и паузы других потоков во время длинного префилла они не мерили:
+это замерить `../bench/perf.py` рядом с нашим.
 
 ### 4.11b. Inkling-2-Mini на vLLM (Docker)
 
