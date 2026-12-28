@@ -43,7 +43,10 @@ counterfactual accuracy (a base with the fact changed: does the answer follow
 the base). --arm closed (no tool) and --arm teacher (the teacher prompt) for
 comparison. "Did not know" is the stock model's closed book (the adapter's
 parent on vLLM, the part before ":" on SGLang, or --base-model), probed once
-and kept in data/eval-knows-<stock model>.jsonl. Out: data/eval-<model>-<arm>.json.
+and kept in data/eval-knows-<stock model>.jsonl. Then, for an adapter, the KL check of
+../../bench/kl_check.py (vLLM; --no-kl skips it): KL from the stock model to the adapter on neutral
+text (code, English, Russian), top-1 agreement and the server's own noise, as kl_to_base, top1_with_base
+and kl_noise in the summary. Out: data/eval-<model>-<arm>.json.
 
 --kb notes: the same over the user's notes library (../notes/: the shared-notes tools search_notes and
 read_note, the library copy at NOTES_DIR, questions from ../notes/questions.py). Every example and every eval
@@ -392,7 +395,9 @@ def report(path, top, questions):
             rescored += 1
     if rescored:
         print(f"   ({rescored} misses pass the current verify.py: counted right below)")
-    print_summary(summarize(recs, {k: data["summary"].get(k) for k in ("model", "arm", "n")}))
+    kept = ("model", "arm", "n", "kl_to_base", "top1_with_base", "kl_noise")
+    print_summary(summarize(recs, {k: tuple(v) if isinstance(v, list) else v
+                                   for k, v in data["summary"].items() if k in kept}))
 
     def show(title, sel):
         print(f"\n{title}: {len(sel)}")
@@ -482,6 +487,17 @@ def run(a):
         recs = list(pool.map(lambda q: eval_one(q, kb, a, knows), qs))
 
     summary = summarize(recs, {"model": a.model, "arm": a.arm, "n": len(recs), "seconds": round(time.time() - t0)})
+    if a.kl and a.model != a.base_model:   # what the adapter costs the model off its task (../../bench/kl_check.py)
+        import kl_check
+        try:
+            print()
+            kl = kl_check.check(a.base_model, a.model, windows=a.kl_windows, out=lambda s: print(s, flush=True))
+            summary["kl_to_base"] = (kl["all"]["kl"], kl["all"]["tokens"])
+            summary["top1_with_base"] = (kl["all"]["top1"], kl["all"]["tokens"])
+            summary["kl_noise"] = (kl["control"]["kl"], kl["control"]["tokens"])
+        except SystemExit as e:   # e.g. a server that refuses prompt_logprobs: the eval stands without it
+            print(f"   (no KL check: {e})")
+        print()
     path = out_dir / f"eval-{slug(a.model)}-{a.arm}.json"
     path.write_text(json.dumps({"summary": summary, "records": recs}, ensure_ascii=False, indent=1))
     print_summary(summary)
@@ -512,6 +528,9 @@ def main():
                     help="collect: which known questions become no-search examples (default: general ones only)")
     ap.add_argument("--cf-share", type=float, default=0.3)
     ap.add_argument("--max-tokens", type=int, default=1536)
+    ap.add_argument("--no-kl", dest="kl", action="store_false",
+                    help="eval: skip the KL check against the base model on neutral text (bench/kl_check.py)")
+    ap.add_argument("--kl-windows", type=int, default=8, help="eval: text windows per source for the KL check")
     ap.add_argument("--template", default='{"reasoning_effort": "low"}', help="chat_template_kwargs (JSON)")
     ap.add_argument("--parallel", type=int, default=8)
     ap.add_argument("--limit", type=int)
