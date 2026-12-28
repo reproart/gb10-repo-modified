@@ -71,6 +71,13 @@ MEM_PREP="${MEM_PREP:-1}"
 MIN_FREE_GIB="${MIN_FREE_GIB:-}"
 # 1: leave it running in the background (docker logs -f $NAME; docker rm -f $NAME).
 DETACH="${DETACH:-0}"
+# The chat template's "Current date: <today>." (Muse Glimmer 1.5's, from the server's clock),
+# in the system block at the very start of every prompt: the date turning over at midnight
+# changes the first tokens, so the prefix cache of a long conversation is lost and its whole
+# prompt filled again. 0: left out (vLLM's --default-chat-template-kwargs current_date ""),
+# the prefix stays the same; a client that wants the date sends chat_template_kwargs.current_date
+# or writes it in its own system prompt. 1: the template's own date.
+TEMPLATE_DATE="${TEMPLATE_DATE:-0}"
 # LoRA adapters through vLLM's own LoRA, each served under its own model id (their
 # stack does not cover it: serve.sh turns off the pieces that go past it, which
 # costs ~22% of the prompt speed for every request, so none by default):

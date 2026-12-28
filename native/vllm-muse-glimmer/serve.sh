@@ -189,6 +189,7 @@ if [ ${#lora_names[@]} -gt 0 ] || [ "$LORA_RUNTIME" = 1 ]; then
 fi
 [ -n "$API_KEY" ] && args+=(--api-key "$API_KEY")
 [ -n "$COMPILATION_CONFIG" ] && args+=(--compilation-config "$COMPILATION_CONFIG")
+[ "$TEMPLATE_DATE" = 1 ] || args+=(--default-chat-template-kwargs '{"current_date":""}')  # config.sh
 read -r -a extra_args <<< "$EXTRA_ARGS"
 args+=("${extra_args[@]}")
 

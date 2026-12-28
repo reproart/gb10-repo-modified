@@ -28,7 +28,7 @@ GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../bench/perf.py --onl
 GB10_TEMPLATE_KWARGS='{"reasoning_effort":"low"}' python3 ../bench/lora_check.py --max-tokens 600
                               # every adapter: routed by its name, answers vs the base, decode tok/s
                               #   and the drafter's tokens per step with it (vLLM's counters)
-./test-lane.sh                # serve.sh against stubs (26 checks)
+./test-lane.sh                # serve.sh against stubs (27 checks)
 ./train/test-train.sh         # train/'s dequant.sh, probe.sh, sft.sh, run.sh against stubs (16 checks)
 ```
 
@@ -156,6 +156,7 @@ ignored, `json_schema` returns extra fields).
 | `GMU`, `KV_DTYPE`, `MAX_MODEL_LEN`, `MAX_SEQS`, `MAX_BATCHED` | `0.7`, `auto`, `auto`, `64`, `8192` | |
 | `LANGUAGE_ONLY`, `NO_VIDEO`, `ATTN_BACKEND`, `COMPILATION_CONFIG` | `0`, `0`, —, — | text only; images but no video; `--attention-backend` (`TRITON_ATTN`, `FLASHINFER`) |
 | `HOST`, `PORT`, `API_KEY`, `MODEL_NAME`, `DETACH` | `0.0.0.0`, `8888`, —, `muse-glimmer`, `0` | |
+| `TEMPLATE_DATE` | 0 | 0: without the template's "Current date: <today>." (it opens every prompt, so at midnight the prefix cache of every conversation is lost); a client wanting the date sends `chat_template_kwargs.current_date` or puts it in its system prompt. 1: the template's date from the server's clock |
 | `EXTRA_ARGS`, `EXTRA_ENV` | — | to `vllm serve` / the container |
 
 A request picks the adapter by `"model"`. Thinking cannot be switched off;

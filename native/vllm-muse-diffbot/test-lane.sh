@@ -101,11 +101,15 @@ run MIN_FREE_GIB=100000; rc=$?
 [ "$rc" = 1 ] && grep -q "GiB available" "$T/out" && [ ! -f "$T/theirs.env" ]
 check "refuses with too little memory available" $?
 
+ND='--default-chat-template-kwargs {"current_date":""}'
+run DRY_RUN=1; [ "$(got EXTRA_ARGS)" = "$ND" ] && grep -qF -- "--default-chat-template-kwargs \{\\\"current_date\\\":\\\"\\\"\}" "$T/out" &&
+  run TEMPLATE_DATE=1 && [ -z "$(got EXTRA_ARGS)" ]
+check "TEMPLATE_DATE: no server date in the prompt by default (one argument through their script), 1 keeps it" $?
 A="$T/hooks-adapter"; mkdir -p "$A"; echo '{"r": 16}' > "$A/adapter_config.json"; echo x > "$A/adapter_model.safetensors"
 run LORAS="hooks=$A" EXTRA_ARGS=--foo; rc=$?
-[ "$rc" = 0 ] && [ "$(got EXTRA_ARGS)" = "--foo --enable-lora --max-lora-rank 16 --max-loras 1 --lora-modules hooks=/root/.cache/loras/hooks" ] &&
+[ "$rc" = 0 ] && [ "$(got EXTRA_ARGS)" = "--foo $ND --enable-lora --max-lora-rank 16 --max-loras 1 --lora-modules hooks=/root/.cache/loras/hooks" ] &&
   cmp -s "$A/adapter_model.safetensors" "$T/cache/loras/hooks/adapter_model.safetensors" && [ -f "$T/cache/loras/hooks/adapter_config.json" ] &&
-  [ -z "$(run && got EXTRA_ARGS)" ]
+  [ "$(run && got EXTRA_ARGS)" = "$ND" ]
 check "LORAS: the adapter copied into the cache their container mounts, vLLM's LoRA flags, rank cap 16" $?
 OFF="G15_SKIP51=0 G15_SKIPHEAD=0 G15_NORM_PACK=0 G15_ATT_PACK= G15_PACK46= G15_SILU_FP4=0 G15_GU_FP4=0 G15_DOWN_WIDE=0"
 envset() { local p; for p in $OFF; do [ "$(raw "${p%%=*}")" = "${p#*=}" ] || return 1; done; }

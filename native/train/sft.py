@@ -106,7 +106,9 @@ def args_as_objects(messages):
 def encode(tok, ex, seq_len, template_kwargs, arch="qwen4"):
     """(input ids, labels with -100 outside the loss, cut?) for one example."""
     if "messages" in ex:
-        kw = dict(template_kwargs)
+        # Muse: no "Current date" from today's clock, as the servers render it (TEMPLATE_DATE)
+        kw = {"current_date": ""} if arch == "muse" else {}
+        kw.update(template_kwargs)
         kw.update(ex.get("chat_template_kwargs") or {})
         msgs = args_as_objects(ex["messages"]) if arch == "muse" else ex["messages"]
         d = tok.apply_chat_template(msgs, tools=ex.get("tools"), tokenize=True, return_dict=True,

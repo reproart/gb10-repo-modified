@@ -98,6 +98,8 @@ check "DRAFT_SAMPLE=probabilistic:0.65: sampled drafts, scaled temperature" $?
 
 run DRAFT_SAMPLE=probabilistic:x; rc=$?; [ "$rc" = 2 ] && [ ! -f "$T/cmd" ]; check "DRAFT_SAMPLE with a bad scale refused" $?
 
+run; [ "$(after --default-chat-template-kwargs)" = '{"current_date":""}' ] && run TEMPLATE_DATE=1 && [ -f "$T/cmd" ] && ! has --default-chat-template-kwargs
+check "TEMPLATE_DATE: no server date in the prompt by default, 1 keeps it" $?
 run NO_VIDEO=1 ATTN_BACKEND=TRITON_ATTN
 [ "$(after --limit-mm-per-prompt)" = '{"video":0}' ] && [ "$(after --attention-backend)" = TRITON_ATTN ]
 check "NO_VIDEO=1, ATTN_BACKEND: no video, the backend" $?
