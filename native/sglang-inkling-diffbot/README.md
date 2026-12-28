@@ -91,6 +91,32 @@ All in `config.sh`; each can be set from the shell.
 `DRY_RUN=1 ./serve.sh` prints the command with a key masked and starts nothing. It still runs
 their checks: checksums, the base weights the first time.
 
+## Measured here
+
+2026-12-28, one Spark, `PROFILE=agentic`, MEM 0.82, `PATCH_THINKING=1`, `../bench/perf.py` as for
+`../sglang-inkling` (thinking off = effort `none`). The right column is `../sglang-inkling`'s
+DFlash2 rows from its README (2026-11-28: another session, not an A/B in one boot):
+
+| | Diffbot's recipe | `../sglang-inkling` | |
+|---|---:|---:|---:|
+| Decode, code, 700 tokens | **98.7** tok/s (accept 5.1-5.7) | 74.5 | +32% |
+| Decode, Russian prose | **61.2** (accept ~2.0; 60% Cyrillic, see below) | 39.2 | +56% |
+| Decode, English prose | 67.5 (accept ~2.35) | | |
+| Prefill 2K / 8K / 32K / 101K | **4,045 / 5,766 / 5,981 / 4,960** | 2,748 / 3,503 / 3,347 / 2,771 | +47 / +65 / +79 / +79% |
+| Aggregate at 32 / 48 streams | 597 / 741 | 565 / ~672 | +6 / +10% |
+| Longest pause of a stream during a 32K prefill, 1 / 4 streams | 3.60 / 3.62 s | 9.77 as is, 2.69 with `--prefill-decode-interval 1` | |
+| TTFT, short prompt | 157 ms | | |
+
+- **Their prefill figure holds:** 5,981 tok/s at 32K, against 5,827 at 35K on their card.
+- **72 streams queue:** their cap is 48 running requests.
+- **Host memory with the server up:** 7.5 GiB free, 13.6 GiB available.
+- **The Russian row** flags an answer at 60% Cyrillic letters. At `none` Inkling still opens with a
+  little reasoning, often in English, so the row is partly English text (as it may be in the
+  other lane).
+- **The long-context rows** flag "the answer looks wrong" ("The user pasted a long..."). That is
+  the same artifact `../vllm-inkling` describes: perf.py allows 8 tokens, and at `none` the model
+  opens with reasoning, so its answer is only the start of it.
+
 ## Their numbers (their model card, not measured here)
 
 One DGX Spark, greedy, the model's default effort (0.9), MEM 0.82 against 0.55 for the stock
