@@ -90,6 +90,34 @@ His, passed through from the shell (his `start.sh` has them all):
 | `MTP` | 1 | draft tokens a step; 0 = off |
 | `SPARSE_EXPERTS`, `OVERLAP`, `KEEP_ROWS`, `FP8_HEAD`, `Q2_HEAD`, `B12X`, `DRAFT_VOCAB`, `DRAFT_SAMPLING`, `AUTOTUNE`, `GDP_FAST`, `PREFILL_CHUNK` | his | his README describes each |
 
+## Measured here
+
+2026-12-28, one Spark, his defaults (4 requests, MEMORY 0.83, MTP 1), `../bench/perf.py` as for
+`../vllm-nemochonk`. The server refuses `chat_template_kwargs`, so perf.py sent the top-level
+effort `low`. The right column is `../vllm-nemochonk`'s README (2026-12-19, E32, MTP 3, the same
+perf.py):
+
+| | sojufx's recipe | `../vllm-nemochonk` | |
+|---|---:|---:|---:|
+| Time to first token, short prompt | **101 ms** | 300 ms | |
+| Decode, code, 700 tokens | **104.5** tok/s (1.6-1.73 tokens a step, accept 62-73%) | 63.1 | +66% |
+| Decode, Russian prose | 86.1 (accept 40%; 57% Cyrillic, see below) | | |
+| Decode, English prose | 100.3 (accept ~63%) | | |
+| Aggregate at 1 / 2 / 4 streams | **94.1 / 144.8 / 215.6** | 55.9 / 87.3 / 127.1 | +68 / +66 / +70% |
+| Aggregate at 8-32 streams | ~212, the rest queue (`SEQS=4`) | 178.8 at 8, 232.0 at 16 | |
+| Prefill 2K / 8K / 32K / 101K | **4,025 / 5,107 / 4,919 / 4,297** | 1,998 / 3,052 / 3,259 / 3,019 | +101 / +67 / +51 / +42% |
+| Longest pause of a stream during a 32K prefill (1 stream) | 1.68 s | | |
+
+- **Up to 4 users it wins on every row.** Beyond 4, requests wait for a slot: at 16 streams the
+  first token comes after 8-18 s, against `../vllm-nemochonk`'s 232 tok/s without queueing.
+- **The "4 streams during a 32K prefill" row waited 300 s for its prompt.** That is not slowness:
+  the 4 streams held all 4 slots, so the prompt was only admitted after one finished.
+- **Host memory with the server up:** 2.8 GiB free, 13.0 GiB available.
+- **The Russian row** flags an answer at 57% Cyrillic letters. At `low` the model still writes a
+  short reasoning, often in English, so the row is partly English text.
+- **The 101K row** flags "the answer looks wrong" ("The user wants me to reply with..."). The
+  reasoning starts the answer and perf.py allows 8 tokens; it is not a broken answer.
+
 ## His numbers (his README, not measured here)
 
 His bench: "write a CLI task manager with tests" and "write a 900-word narrative", 512 tokens,
