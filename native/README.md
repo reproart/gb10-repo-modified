@@ -311,7 +311,7 @@ a model server's CUDA allocations, in nobody's RSS) and the process list who.
 run lost its engine to earlyoom with 1015 MiB available and 6 GiB of swap in
 use; nothing else was running that anyone knew of.
 
-Every server here (`./serve.sh`, `vllm-b12x/`, `sglang-inkling/`, `vllm-inkling/`, `vllm-ling/`, `vllm-ernie/`, `vllm-flash-ar/`, `vllm-nemochonk/`, `vllm-muse-glimmer/`, `vllm-muse-diffbot/`, `tensorfold-dsv41/`,
+Every server here (`./serve.sh`, `vllm-b12x/`, `sglang-inkling/`, `sglang-inkling-diffbot/`, `vllm-inkling/`, `vllm-ling/`, `vllm-ernie/`, `vllm-flash-ar/`, `vllm-nemochonk/`, `vllm-muse-glimmer/`, `vllm-muse-diffbot/`, `tensorfold-dsv41/`,
 `vllm-dsv41/`, `tensorfold-glm53/`, `llamacpp/`) now runs `mem-prep.sh prep`
 before it starts, on both nodes for the pairs: with the GPU idle, it drops
 the page cache and compacts free memory, and prints a line with how much is
@@ -993,6 +993,12 @@ HumanEval 159/164 (vLLM's DSpark, same session: 55.3 / 21.6 / 377). The
 cookbook's two DGX Spark recipes (DSpark with 8 draft tokens, or plain
 decode) stay as `STRATEGY=`, on :8888. Once a release carries the model it
 becomes a `models/` profile.
+
+[`sglang-inkling-diffbot/`](sglang-inkling-diffbot/README.md) runs Diffbot's recipe for the same
+model (`diffbot/Inkling-2-Mini-DFlash2-DGX-Spark`, Apache-2.0, fetched at a pinned revision). It
+uses the same image and weights (1fb4134b, hard-linked to ours), with their kernels and their t5a
+drafter for agentic coding. Their card gives 5,827 tok/s prefill at 35K and 101 tok/s decode at 2K
+(not measured here). Same port and model id, no key, with our thinking switch added.
 
 ## Inkling-2-Mini on vLLM's container: `vllm-inkling/`
 
