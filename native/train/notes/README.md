@@ -119,6 +119,21 @@ after the protocol's block in every eval dialogue and writes `eval-<model>-tools
 note when its excerpt lacks the answer, "my" questions are about the notes. Only eval takes it: the examples carry
 the protocol's own block, as the clients send it. What helps goes into `protocol.py`, Hermes and Rebox together.
 
+`search-hints.md` on NemoChonk Nano, 2026-12-29 (14 min: the closed-book pass is kept), scored by the verify.py
+it ran with:
+
+| | protocol block | + search-hints.md |
+|---|---:|---:|
+| accuracy, notes | 86.0% | **87.6%** (explicit 92.2%, implicit 83.0%) |
+| searched: general knowledge / personal | 0% / 98.3% | 0% / 98.3% |
+| calls per search | 2.66 | 2.61 |
+| counterfactual: new value only | 86.7% | 73.3% (2 of 15: one note's value also in another note, one edit left the number in words) |
+| empty answers | 1 | 4 |
+
+Most of the notes it could not find before it now finds (Modbus port, TAS5825, Loxone, M5Stack, FLASHINFER,
+livejournal, conda, remootio). The empty answers are new: worth a run with a larger --max-tokens before the
+wording goes into the protocol.
+
 ## Design
 
 - **The protocol is ours, the clients follow it.** Both clients are the user's own forks, so they can

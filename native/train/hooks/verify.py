@@ -26,7 +26,11 @@ NUM = re.compile(r"(?<![\w.])[-+]?\d(?:[\d,]|[ \u00a0\u202f](?=\d{3}))*(?:\.\d+)
 
 
 UNITS = {"гц": "hz", "кгц": "khz", "мгц": "mhz", "ггц": "ghz", "гб": "gb", "гиб": "gib", "мб": "mb", "миб": "mib",
-         "тб": "tb", "мс": "ms", "мкс": "us", "вт": "w", "квт": "kw", "дб": "db"}
+         "тб": "tb", "мс": "ms", "мкс": "us", "вт": "w", "квт": "kw", "дб": "db", "в": "v", "мв": "mv"}
+#: An answer that is one number word: the number (Четыре = 4)
+NUMBER_WORDS = {"один": 1, "одна": 1, "одно": 1, "два": 2, "две": 2, "три": 3, "четыре": 4, "пять": 5, "шесть": 6,
+                "семь": 7, "восемь": 8, "девять": 9, "десять": 10, "one": 1, "two": 2, "three": 3, "four": 4,
+                "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
 BYTES = {"гига": "gb", "мега": "mb", "тера": "tb"}
 
 
@@ -35,6 +39,7 @@ def norm(text):
     t = re.sub(r"[`*\"'«»“”]", "", t)
     t = re.sub(r"(\d)(?:st|nd|rd|th)\b(?:\s+of\b)?", r"\1", t)    # 5th of june = 5 june
     t = re.sub(r"(\d)\s*-?\s*(гига|мега|тера)байтн\w*", lambda m: f"{m.group(1)} {BYTES[m.group(2)]}", t)
+    t = re.sub(r"\s*(?:\bв год|\bper year|\ba year|/\s*year|/\s*год)\b", " /yr", t)   # 240 € a year = 240 евро в год
     t = re.sub(r"(\d)\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r")(?![^\W\d_])",
                lambda m: f"{m.group(1)} {UNITS[m.group(2)]}", t)
     t = re.sub(r"(\d)\s*(?:tokens?|tok|токен(?:ов|а)?)\s*(?:/\s*(?:s|sec|с|сек)\b|per second\b|в секунду)", r"\1 tok/s", t)
@@ -101,6 +106,10 @@ def _found(a, r, sq):
     # a range written with its sign ("(-3–7 °C)" for "reduces by 3–7°C"): the range alone
     if re.match(r"[-+]\d", s) and "~" in s and _in(s[1:], sq):
         return True
+    # a remark in brackets is not part of the answer: "PEST (Внешняя среда?)" is found as PEST
+    rest = re.sub(r"\s*\([^)]*\)\s*", " ", a).strip()
+    if rest != a.strip() and len(squash(rest)) >= 3 and _found(rest, r, sq):
+        return True
     parts = [p for p in re.split(r",\s+|\s+(?:и|and)\s+", a) if p.strip()]
     if len(parts) >= 2 and all(len(squash(p)) >= 1 and _in(squash(p), sq) for p in parts):
         return True
@@ -130,6 +139,9 @@ def passes(reply, answers):
             if re.search(a[1:-1], reply, re.IGNORECASE):
                 return True
             continue
+        word = norm(a).strip(" .")
+        if word in NUMBER_WORDS:
+            a = str(NUMBER_WORDS[word])
         if re.fullmatch(r"[-+]?\d+(\.\d+)?", a):
             nums = numbers(reply) if nums is None else nums
             if any(abs(x - float(a)) < 1e-9 for x in nums):
@@ -198,6 +210,15 @@ if __name__ == "__main__":
         ("from 3 to 17 °C", ["(-3–7 °C)"], False),
         ("−40…+70 °C", ["-40oC ~ +85oC"], False),
         ("dates 2024-01-04", ["2024-01-05"], False),
+        # the eval with search hints: number words, a remark in brackets, volts, a year
+        ("записано: **4 ключевые точки на период**", ["Четыре"], True),
+        ("После **SWOT** идёт **PEST**.", ["PEST (Внешняя среда?)"], True),
+        ("We decided on a **24 V power supply**", ["24В"], True),
+        ("saves approximately €240 per year", ["240 евро в год"], True),
+        ("5 ключевых точек", ["Четыре"], False),
+        ("a 12 V supply", ["24В"], False),
+        ("saves €240 per month", ["240 евро в год"], False),
+        ("После SWOT идёт ТРИЗ", ["PEST (Внешняя среда?)"], False),
     ]
     bad = [(r, a, want) for r, a, want in cases if passes(r, a) != want]
     print("ok" if not bad else f"FAILED: {bad}")
