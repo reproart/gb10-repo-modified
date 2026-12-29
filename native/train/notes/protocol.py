@@ -5,7 +5,7 @@ works the same in either client; PROTOCOL.md describes it for the clients' side.
 Read-only for now (search and read). Writing notes comes as a later version of the protocol.
 """
 
-VERSION = "notes-protocol/1"
+VERSION = "notes-protocol/1.1"
 
 SEARCH = "search_notes"
 READ = "read_note"
@@ -27,7 +27,14 @@ SYSTEM = (
     "(exact: a name, a number, a code) and by #tags (tags; alone, it lists the newest notes with them); "
     f"{READ} reads one note whole. Search again with other words, in the other language, or by a tag when the "
     "first search misses. A note may be out of date or someone's opinion (written_by says who wrote it). Say which "
-    "note an answer comes from; when the notes do not have it, say so instead of guessing."
+    "note an answer comes from; when the notes do not have it, say so instead of guessing.\n\n"
+    # 1.1: how to search (eval on the user's library, NemoChonk Nano: notes 86.0% -> 89.9%, 2026-12-29)
+    "How to search: a few key words work better than the whole question. The notes may be written in another "
+    "language than the question: search in that language too. For a name, a model, a number or a code, also try "
+    "exact. A hit shows only the matching part of a note: when the right note is found but that part does not hold "
+    f"the answer, read the note with {READ} before deciding. Say the notes do not have something only after another "
+    'wording or language and a read of the most likely note. A question about "my", "our", "I noted", or about '
+    "settings, limits and plans, is about the user's notes, not about you or this chat."
 )
 
 TOOLS = [

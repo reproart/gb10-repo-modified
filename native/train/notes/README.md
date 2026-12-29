@@ -115,24 +115,26 @@ empty answer after 5 calls. In one counterfactual it kept Cyprus's real 185 days
 
 **Trying a wording before it goes into the protocol.** `eval --system-extra FILE --name NAME` adds the file's text
 after the protocol's block in every eval dialogue and writes `eval-<model>-tools-NAME.json`, so the baseline stays.
-`search-hints.md` is the first candidate: key words, the notes' own language, exact for names and codes, read the
-note when its excerpt lacks the answer, "my" questions are about the notes. Only eval takes it: the examples carry
-the protocol's own block, as the clients send it. What helps goes into `protocol.py`, Hermes and Rebox together.
+The first candidate (search hints: key words, the notes' own language, exact for names and codes, read the
+note when its excerpt lacks the answer, "my" questions are about the notes) went into the protocol as version
+1.1 (PROTOCOL.md). Only eval takes `--system-extra`: the examples carry the protocol's own block, as the
+clients send it. What helps goes into `protocol.py`, Hermes and Rebox together.
 
-`search-hints.md` on NemoChonk Nano, 2026-12-29 (14 min: the closed-book pass is kept), scored by the verify.py
-it ran with:
+The hints on NemoChonk Nano, 2026-12-29, every run scored by the same verify.py (`report`; a later fix for number
+words and msec adds about 1% to both hint runs, and gives the 3072 run back its one general question):
 
-| | protocol block | + search-hints.md |
-|---|---:|---:|
-| accuracy, notes | 86.0% | **87.6%** (explicit 92.2%, implicit 83.0%) |
-| searched: general knowledge / personal | 0% / 98.3% | 0% / 98.3% |
-| calls per search | 2.66 | 2.61 |
-| counterfactual: new value only | 86.7% | 73.3% (2 of 15: one note's value also in another note, one edit left the number in words) |
-| empty answers | 1 | 4 |
+| | protocol 1 | + hints, --max-tokens 1536 | + hints, 3072 |
+|---|---:|---:|---:|
+| accuracy, notes | 86.0% | **89.9%** (explicit 94.4%, implicit 85.2%) | 87.6% |
+| searched: general knowledge / personal | 0% / 98.3% | 0% / 98.3% | 0% / 99.4% |
+| calls per search | 2.66 | 2.61 | 2.52 |
+| counterfactual: new value only | 86.7% | 73.3% | 86.7% |
+| empty answers | 1 | 4 | 1 |
 
 Most of the notes it could not find before it now finds (Modbus port, TAS5825, Loxone, M5Stack, FLASHINFER,
-livejournal, conda, remootio). The empty answers are new: worth a run with a larger --max-tokens before the
-wording goes into the protocol.
+livejournal, conda, remootio). The 1536-token runs left answers empty when the reasoning took the whole
+budget, so --kb notes now takes 3072 by default. The counterfactual's misses are the test's own: one value is in
+two notes, and one edit changed a number the note also writes in words.
 
 ## Design
 

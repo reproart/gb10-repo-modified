@@ -426,8 +426,9 @@ def main():
         )
 
         SEEN.clear()
-        r = run([collect, "eval", *common, "--system-extra", str(HERE / "search-hints.md"), "--name", "hints"], env)
-        hints = (HERE / "search-hints.md").read_text().strip()
+        hints = "Try the words of the notes."
+        (tmp / "extra.md").write_text(hints + "\n")
+        r = run([collect, "eval", *common, "--system-extra", str(tmp / "extra.md"), "--name", "hints"], env)
         tooled = [b for b in SEEN if b.get("tools")]
         check(
             "eval --system-extra FILE --name N: the file after the protocol's block, a file of its own, the baseline kept",
