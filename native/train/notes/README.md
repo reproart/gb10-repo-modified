@@ -136,6 +136,22 @@ livejournal, conda, remootio). The 1536-token runs left answers empty when the r
 budget, so --kb notes now takes 3072 by default. The counterfactual's misses are the test's own: one value is in
 two notes, and one edit changed a number the note also writes in words.
 
+**Protocol 1.1 on Muse, 2026-12-29** (both runs scored by the same verify.py): worse than 1 on the model the
+adapter is trained on.
+
+| Muse Glimmer | protocol 1 | protocol 1.1 |
+|---|---:|---:|
+| accuracy, notes | **94.9%** | 92.1% |
+| searched: general knowledge / personal | 19% / 100% | 19% / 100% |
+| calls per search | 2.85 | 3.16 |
+| counterfactual: new value only | 80% | 66.7% |
+
+The new misses are mostly "the notes do not have it" after 4-6 calls: the key-words advice seems to weaken
+the meaning search, which Muse used well with whole questions. `trials/p11b.md` is the next candidate: 1.1
+without "a few key words" and without "say the notes do not have it only after…", keeping the language, exact,
+reading the note and the "my" questions. `eval --system trials/p11b.md --name p11b` replaces the whole block
+(`trials/p1.md` is protocol 1, for a baseline run). Whichever wins on both models goes into the protocol.
+
 ## Design
 
 - **The protocol is ours, the clients follow it.** Both clients are the user's own forks, so they can
