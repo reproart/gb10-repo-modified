@@ -1,8 +1,9 @@
-# Shared-notes protocol, version 1 (`notes-protocol/1`)
+# Shared-notes protocol, version 1.1 (`notes-protocol/1.1`)
 
 The tools and the system block that a client (Rebox, Hermes) gives the model for the user's notes library.
 The "notes" adapter is trained with exactly these (`protocol.py`), so it behaves the same in either client
-when the client sends the same. Version 1 reads only; writing notes comes in a later version.
+when the client sends the same. Version 1 reads only; writing notes comes in a later version. Version 1.1
+(2026-12-29) adds the second paragraph of the system block, how to search; the tools are as in 1.
 
 ## The library
 
@@ -31,6 +32,17 @@ Added to the system prompt whenever the tools are offered (`protocol.SYSTEM`, ve
 > them); read_note reads one note whole. Search again with other words, in the other language, or by a tag
 > when the first search misses. A note may be out of date or someone's opinion (written_by says who wrote
 > it). Say which note an answer comes from; when the notes do not have it, say so instead of guessing.
+>
+> How to search: a few key words work better than the whole question. The notes may be written in another
+> language than the question: search in that language too. For a name, a model, a number or a code, also try
+> exact. A hit shows only the matching part of a note: when the right note is found but that part does not
+> hold the answer, read the note with read_note before deciding. Say the notes do not have something only
+> after another wording or language and a read of the most likely note. A question about "my", "our", "I
+> noted", or about settings, limits and plans, is about the user's notes, not about you or this chat.
+
+The second paragraph came from an eval on the user's library (NemoChonk Nano, 204 questions, the same
+verify.py): accuracy on the notes 86.0% → 89.9%, no search on general knowledge either way, 2.66 → 2.61
+calls a search.
 
 ## `search_notes`
 
@@ -95,7 +107,7 @@ An unknown id gives `{"error": "No note 'x': use an id from search_notes."}`.
 
 Where the clients stand (2026-12-27):
 
-| | Hermes (`reproart/hermes-agent`, `main` since 3f680ef7) | Rebox (`reproart/rebox`, 0.1.146, `main` 25dbc104) |
+| | Hermes (`reproart/hermes-agent`, `main` since 3f680ef7; 1.1 since ed5d79c5) | Rebox (`reproart/rebox`, 0.1.146, `main` 25dbc104; 1.1 in 0.1.149, fc8bca6) |
 |---|---|---|
 | The tools and the block | `plugins/semantic_search/notes_protocol.py`, on with `semantic_search.notes_protocol: true`; checked identical to `protocol.py` | `src/main/notes-protocol.ts`, Settings → Chat → "Notes as a model trained on them expects"; checked identical to `protocol.py`, and its answers byte-identical to `library.py`'s on the same library (exact, tags, read). The notes saved in the app come through the same two tools (ids `rebox:…`, folder `Rebox`) |
 | The learn button | the note reader: questions proposed, approved, saved in `.learn/` | not yet (Hermes' writes the same files) |

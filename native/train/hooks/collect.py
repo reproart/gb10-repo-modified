@@ -561,7 +561,8 @@ def main():
     ap.add_argument("--direct", choices=["general", "all"], default="general",
                     help="collect: which known questions become no-search examples (default: general ones only)")
     ap.add_argument("--cf-share", type=float, default=0.3)
-    ap.add_argument("--max-tokens", type=int, default=1536)
+    ap.add_argument("--max-tokens", type=int, default=None,
+                    help="per reply; default 1536, 3072 for --kb notes (a long reasoning left answers empty at 1536)")
     ap.add_argument("--system-extra", help="--kb notes: a file whose text goes after the protocol's system block "
                     "(trying a wording before it goes into the protocol)")
     ap.add_argument("--name", help="eval: added to the output's name (eval-<model>-<arm>-NAME.json), so a trial keeps "
@@ -574,6 +575,8 @@ def main():
     ap.add_argument("--limit", type=int)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_intermixed_args()  # `report --kb notes FILE`: the file may come after the options
+    if a.max_tokens is None:
+        a.max_tokens = 3072 if a.kb == "notes" else 1536
     data = HERE / "data"
     if a.kb == "notes":
         data = Path(os.environ.get("NOTES_DATA", Path.home() / ".cache/gb10-train/notes/data"))

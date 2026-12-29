@@ -26,7 +26,8 @@ NUM = re.compile(r"(?<![\w.])[-+]?\d(?:[\d,]|[ \u00a0\u202f](?=\d{3}))*(?:\.\d+)
 
 
 UNITS = {"гц": "hz", "кгц": "khz", "мгц": "mhz", "ггц": "ghz", "гб": "gb", "гиб": "gib", "мб": "mb", "миб": "mib",
-         "тб": "tb", "мс": "ms", "мкс": "us", "вт": "w", "квт": "kw", "дб": "db", "в": "v", "мв": "mv"}
+         "тб": "tb", "мс": "ms", "мкс": "us", "вт": "w", "квт": "kw", "дб": "db", "в": "v", "мв": "mv",
+         "msec": "ms", "мсек": "ms", "sec": "s", "сек": "s"}
 #: An answer that is one number word: the number (Четыре = 4)
 NUMBER_WORDS = {"один": 1, "одна": 1, "одно": 1, "два": 2, "две": 2, "три": 3, "четыре": 4, "пять": 5, "шесть": 6,
                 "семь": 7, "восемь": 8, "девять": 9, "десять": 10, "one": 1, "two": 2, "three": 3, "four": 4,
@@ -139,8 +140,14 @@ def passes(reply, answers):
             if re.search(a[1:-1], reply, re.IGNORECASE):
                 return True
             continue
+        # an answer copied from a note may end a sentence: "500 msec." is found as "500 msec"
+        if len(a) > 2 and not a.startswith("/"):
+            a = a.strip().rstrip(".;:!")
+        # a number word is found as the word itself or as its number ("Четыре" in "Четыре точки" or "4 точки")
         word = norm(a).strip(" .")
         if word in NUMBER_WORDS:
+            if re.search(rf"(?<![^\W\d_]){re.escape(word)}(?![^\W\d_])", r):
+                return True
             a = str(NUMBER_WORDS[word])
         if re.fullmatch(r"[-+]?\d+(\.\d+)?", a):
             nums = numbers(reply) if nums is None else nums
@@ -219,6 +226,12 @@ if __name__ == "__main__":
         ("a 12 V supply", ["24В"], False),
         ("saves €240 per month", ["240 евро в год"], False),
         ("После SWOT идёт ТРИЗ", ["PEST (Внешняя среда?)"], False),
+        # a number word written as a word; msec
+        ("Spiders have **eight legs**.", ["8", "eight", "восемь"], True),
+        ("записано: «Четыре ключевые точки на период»", ["Четыре"], True),
+        ("a **500 ms delay after the mDNS scan**", ["500 msec."], True),
+        ("Spiders have eighteen legs", ["eight"], False),
+        ("a 50 ms delay", ["500 msec."], False),
     ]
     bad = [(r, a, want) for r, a, want in cases if passes(r, a) != want]
     print("ok" if not bad else f"FAILED: {bad}")
