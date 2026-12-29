@@ -81,6 +81,20 @@ general questions, and it makes almost three calls a question: on the repository
 made 1.2-1.5. That is the adapter's job here: skip general knowledge, search once, read only when the found part
 is not enough, and keep the accuracy.
 
+**The protocol on other models, no adapter.** The same eval measures how any served model takes the two tools
+and the block, with the same questions (made once, on Muse). Start that model's server and run, from here:
+
+```bash
+python3 ../hooks/collect.py eval --kb notes      # GB10_MODEL from the server: e.g. nemochonk-nano, inkling-2-mini
+python3 ../hooks/collect.py report --kb notes "$HOME/.cache/gb10-train/notes/data/eval-nemochonk-nano-tools.json"
+```
+
+The closed-book pass (which questions the model knows without the notes) runs once per model, into
+`eval-knows-<model>.jsonl`. On a vLLM server with a Mistral tokenizer (`../../vllm-nemochonk*/`), which refuses
+`chat_template_kwargs`, the eval goes without them after the first refusal, with `reasoning_effort` `low` at
+the top level (the shortest there: its thinking cannot be switched off). Compare with the Muse table above:
+accuracy, search on general knowledge, calls per search.
+
 ## Design
 
 - **The protocol is ours, the clients follow it.** Both clients are the user's own forks, so they can

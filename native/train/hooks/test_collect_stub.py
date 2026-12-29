@@ -28,6 +28,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FAILED = []
 SEEN = []   # chat request bodies
+MISTRAL = [False]   # answer as vLLM's Mistral tokenizer path: no chat_template_kwargs, reasoning_effort low / high / max
 
 
 def check(name, ok, detail=""):
@@ -62,6 +63,13 @@ class Stub(BaseHTTPRequestHandler):
             p = 0.7 if body["model"] == "hooks" else 0.8
             pos = {"11": {"logprob": math.log(p), "rank": 1}, "12": {"logprob": math.log(1 - p - 0.05), "rank": 2}}
             self.send({"choices": [{"text": "x", "prompt_logprobs": [None] + [pos] * len(body["prompt"].split())}]})
+            return
+        if MISTRAL[0] and "chat_template_kwargs" in body:
+            self.send({"error": {"message": "chat_template is not supported for Mistral tokenizers. (parameter=chat_template)",
+                                 "type": "BadRequestError", "code": 400}}, 400)
+            return
+        if MISTRAL[0] and body.get("reasoning_effort") not in ("low", "high", "max"):
+            self.send({"error": {"message": f"bad reasoning_effort {body.get('reasoning_effort')}", "code": 400}}, 400)
             return
         msgs = body["messages"]
         q = next(m["content"] for m in msgs if m["role"] == "user")
@@ -148,6 +156,20 @@ def main():
         check("the KL check against the parent: in the summary, the control at zero",
               s.get("kl_to_base", [0])[0] > 0.004 and s.get("kl_noise") == [0.0, s["kl_noise"][1]]
               and s.get("top1_with_base", [0])[0] == 1.0 and "kl_to_base" in r.stdout, str(s))
+
+        SEEN.clear()
+        MISTRAL[0] = True
+        m_dir = tmp / "mistral"
+        m_dir.mkdir()
+        r = subprocess.run([sys.executable, str(HERE / "collect.py"), "eval", "--model", "muse-glimmer", *common,
+                            "--out-dir", str(m_dir)], env=env, capture_output=True, text=True, timeout=120, check=False)
+        chats = [b for b in SEEN if "messages" in b]
+        check("a server that refuses chat_template_kwargs (Mistral path): the eval runs, without them, effort low",
+              r.returncode == 0 and "refuses chat_template_kwargs" in r.stderr and (m_dir / "eval-muse-glimmer-tools.json").exists()
+              and sum("chat_template_kwargs" in b for b in chats) <= 2
+              and all(b.get("reasoning_effort") == "low" for b in chats if "chat_template_kwargs" not in b),
+              r.stderr[-400:] + str([sorted(b) for b in chats[:3]]))
+        MISTRAL[0] = False
     finally:
         srv.shutdown()
         shutil.rmtree(tmp, ignore_errors=True)
