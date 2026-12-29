@@ -26,7 +26,7 @@ NUM = re.compile(r"(?<![\w.])[-+]?\d(?:[\d,]|[ \u00a0\u202f](?=\d{3}))*(?:\.\d+)
 
 
 UNITS = {"гц": "hz", "кгц": "khz", "мгц": "mhz", "ггц": "ghz", "гб": "gb", "гиб": "gib", "мб": "mb", "миб": "mib",
-         "тб": "tb", "мс": "ms", "мкс": "us", "вт": "w", "квт": "kw"}
+         "тб": "tb", "мс": "ms", "мкс": "us", "вт": "w", "квт": "kw", "дб": "db"}
 BYTES = {"гига": "gb", "мега": "mb", "тера": "tb"}
 
 
@@ -38,6 +38,11 @@ def norm(text):
     t = re.sub(r"(\d)\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r")(?![^\W\d_])",
                lambda m: f"{m.group(1)} {UNITS[m.group(2)]}", t)
     t = re.sub(r"(\d)\s*(?:tokens?|tok|токен(?:ов|а)?)\s*(?:/\s*(?:s|sec|с|сек)\b|per second\b|в секунду)", r"\1 tok/s", t)
+    # money: €2,000 = 2000€ = 2000 евро
+    t = re.sub(r"€\s*(\d[\d,.]*)", r"\1 eur", t)
+    t = re.sub(r"(\d)\s*(?:€|евро\b|eur\b)", r"\1 eur", t)
+    # "approximately 2000" = "~2000": the approximation is not part of the value
+    t = re.sub(r"\b(?:approximately|approx\.?|about|around|roughly|около|примерно|приблизительно)\s+(?=[~≈]?\d)", "", t)
     return re.sub(r"\s+", " ", t)
 
 
@@ -66,8 +71,13 @@ def squash(text):
     between digits (71,5 = 71.5), dashes (– — − = -), "40oC" (= 40°C)."""
     t = norm(text)
     t = re.sub(r"(?<=\d)o(?=c\b)", "°", t)
+    t = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", t)   # 2,000 = 2000, as numbers() reads it
     t = re.sub(r"(?<=\d),(?=\d)", ".", t)
     t = re.sub(r"[–—−]", "-", t)
+    # a range in one form: -40°C ~ +85°C = −40…+85 °C = -40~+85°c; 3–7 = 3~7; 32K–64K = 32–64K
+    t = re.sub(r"(\d)(?:\s*°c)?\s*(?:~|…|\.{3}|-)\s*(?=[-+]?\d)", r"\1~", t)
+    t = re.sub(r"(?<=\d)k~(?=\d+k)", "~", t)
+    t = re.sub(r"(?<![\d~])[~≈](?=\d)", "", t)   # ~2000 = 2000
     t = re.sub(r"(?<=[^\W_])-(?=[^\W\d_])", "", t)    # fixed-point = fixed point, 4-gang = 4gang (squashed below)
     return re.sub(r"[\s()\[\]{}]", "", t)
 
@@ -87,6 +97,9 @@ def _found(a, r, sq):
         return True
     s = squash(a)
     if len(s) >= 2 and _in(s, sq):
+        return True
+    # a range written with its sign ("(-3–7 °C)" for "reduces by 3–7°C"): the range alone
+    if re.match(r"[-+]\d", s) and "~" in s and _in(s[1:], sq):
         return True
     parts = [p for p in re.split(r",\s+|\s+(?:и|and)\s+", a) if p.strip()]
     if len(parts) >= 2 and all(len(squash(p)) >= 1 and _in(squash(p), sq) for p in parts):
@@ -174,6 +187,17 @@ if __name__ == "__main__":
         ("the switch is on 15 June", ["5th of June"], False),
         ("only M5Stack devices", ["M5Stack NanoC6"], False),
         ("`tags: [\"#работа\", \"#проект\"]`", ["/s #работа проект"], False),
+        # the second look at it: dB, money, an approximate value, ranges
+        ("**SNR: 19,1 дБ.**", ["19.1 dB"], True),
+        ("the median target price is **approximately €2,000**", ["~2000€"], True),
+        ("can reduce local temperatures by **3–7°C**", ["(-3–7 °C)"], True),
+        ("рассчитаны на **−40…+85 °C**", ["-40oC ~ +85oC"], True),
+        ("try **32K–64K** first", ["32–64K"], True),
+        ("saves roughly 240 € a year", ["240 евро"], True),
+        ("around €2,500", ["~2000€"], False),
+        ("from 3 to 17 °C", ["(-3–7 °C)"], False),
+        ("−40…+70 °C", ["-40oC ~ +85oC"], False),
+        ("dates 2024-01-04", ["2024-01-05"], False),
     ]
     bad = [(r, a, want) for r, a, want in cases if passes(r, a) != want]
     print("ok" if not bad else f"FAILED: {bad}")
