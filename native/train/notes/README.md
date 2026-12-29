@@ -96,20 +96,22 @@ the top level (the shortest there: its thinking cannot be switched off). Compare
 accuracy, search on general knowledge, calls per search.
 
 **Mistral 5 Nano (sojufx's recipe), 2026-12-28,** the same 204 questions, effort `low`, 39 min; accuracy as
-`report` rescores it with the verify.py of 2026-12-29:
+`report` rescores it with the verify.py of 2026-12-29 (17 answers the first one marked wrong):
 
 | | NemoChonk Nano | Muse, stock |
 |---|---:|---:|
-| accuracy, notes | 83.7% (explicit 87.8%, implicit 79.5%) | 91.6% |
+| accuracy, notes | 86.0% (explicit 91.1%, implicit 80.7%) | 91.6% |
 | searched: general knowledge | **0%** (0 of 26) | 19% |
 | searched: personal questions | 98.3% | 100% |
 | calls per search | 2.66 | 2.85 |
 | counterfactual: new value only | 86.7% | 80% |
 
 It needs no adapter to leave general knowledge alone, which is what Muse's adapter was for. It rephrases more
-than Muse (often in English, units translated), so the first verify.py marked 13 right answers wrong; the
-rest of its misses are mostly notes it did not find in 4-5 calls and two personal questions it took as
-questions about itself.
+than Muse (often in English, units translated). Of its 25 misses left: about 12 notes it did not find in
+4-6 calls (its queries, as Muse finds them in the same library), 5 right answers a rule cannot match
+("30-second timeout" for "30-секундный лимит", "не разрабатывать" for "DO NOT DEVELOP", a typo in a key),
+2 personal questions it took as questions about itself or its tool, a value from a neighbouring note, an
+empty answer after 5 calls. In one counterfactual it kept Cyprus's real 185 days over the note's 765.
 
 ## Design
 
