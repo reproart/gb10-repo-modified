@@ -97,6 +97,8 @@ ARGS_AS_DICT = [False]  # SGLang wants tool-call arguments as a JSON string or a
 # Set once the server refuses chat_template_kwargs (vLLM's Mistral tokenizer path, ../../vllm-nemochonk*/): from then on
 # every request goes without them, their reasoning_effort at the top level (plain()).
 NO_TEMPLATE_KWARGS = [False]
+# --system-extra: text added after the protocol's system block (an eval of a candidate wording, not the protocol)
+SYSTEM_EXTRA = [""]
 # What vLLM's Mistral path takes (low / high / max: thinking cannot be switched off there), for each effort name
 MISTRAL_EFFORT = {"none": "low", "minimal": "low", "low": "low", "medium": "high", "high": "high", "xhigh": "max",
                   "max": "max"}
@@ -143,8 +145,8 @@ class NotesBackend:
 
         self.lib = lib if lib is not None else library.Library(model=potion.load())
         self.tools = protocol.TOOLS
-        self.system = protocol.SYSTEM
-        self.teacher = protocol.SYSTEM + "\n\n" + NOTES_TEACHER
+        self.system = protocol.SYSTEM + (f"\n\n{SYSTEM_EXTRA[0]}" if SYSTEM_EXTRA[0] else "")
+        self.teacher = self.system + "\n\n" + NOTES_TEACHER
         self._edited = {}
 
     def call(self, name, args):
@@ -421,7 +423,7 @@ def report(path, top, questions):
             rescored += 1
     if rescored:
         print(f"   ({rescored} misses pass the current verify.py: counted right below)")
-    kept = ("model", "arm", "n", "kl_to_base", "top1_with_base", "kl_noise")
+    kept = ("model", "arm", "n", "system_extra", "kl_to_base", "top1_with_base", "kl_noise")
     print_summary(summarize(recs, {k: tuple(v) if isinstance(v, list) else v
                                    for k, v in data["summary"].items() if k in kept}))
 
@@ -450,6 +452,10 @@ def load_questions(a, split):
 
 
 def run(a):
+    if a.system_extra:
+        if a.kb != "notes" or a.cmd != "eval":
+            sys.exit("--system-extra is for eval --kb notes (examples carry the protocol's own block, as clients send it)")
+        SYSTEM_EXTRA[0] = Path(a.system_extra).read_text().strip()
     kb = NotesBackend() if a.kb == "notes" else HooksBackend(a.k)
     out_dir = Path(a.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -524,7 +530,9 @@ def run(a):
         except SystemExit as e:   # e.g. a server that refuses prompt_logprobs: the eval stands without it
             print(f"   (no KL check: {e})")
         print()
-    path = out_dir / f"eval-{slug(a.model)}-{a.arm}.json"
+    path = out_dir / f"eval-{slug(a.model)}-{a.arm}{'-' + a.name if a.name else ''}.json"
+    if a.system_extra:
+        summary["system_extra"] = Path(a.system_extra).name
     path.write_text(json.dumps({"summary": summary, "records": recs}, ensure_ascii=False, indent=1))
     print_summary(summary)
     print(f"-> {path}   (python3 collect.py report {path} lists the misses)")
@@ -554,6 +562,10 @@ def main():
                     help="collect: which known questions become no-search examples (default: general ones only)")
     ap.add_argument("--cf-share", type=float, default=0.3)
     ap.add_argument("--max-tokens", type=int, default=1536)
+    ap.add_argument("--system-extra", help="--kb notes: a file whose text goes after the protocol's system block "
+                    "(trying a wording before it goes into the protocol)")
+    ap.add_argument("--name", help="eval: added to the output's name (eval-<model>-<arm>-NAME.json), so a trial keeps "
+                    "the baseline")
     ap.add_argument("--no-kl", dest="kl", action="store_false",
                     help="eval: skip the KL check against the base model on neutral text (bench/kl_check.py)")
     ap.add_argument("--kl-windows", type=int, default=8, help="eval: text windows per source for the KL check")

@@ -424,6 +424,20 @@ def main():
                 for b in tooled
             ),
         )
+
+        SEEN.clear()
+        r = run([collect, "eval", *common, "--system-extra", str(HERE / "search-hints.md"), "--name", "hints"], env)
+        hints = (HERE / "search-hints.md").read_text().strip()
+        tooled = [b for b in SEEN if b.get("tools")]
+        check(
+            "eval --system-extra FILE --name N: the file after the protocol's block, a file of its own, the baseline kept",
+            r.returncode == 0
+            and (data / "eval-muse-glimmer-tools-hints.json").exists()
+            and out.exists()
+            and tooled
+            and all(b["messages"][0]["content"] == protocol.SYSTEM + "\n\n" + hints for b in tooled),
+            r.stderr[-400:],
+        )
     finally:
         srv.shutdown()
         shutil.rmtree(tmp, ignore_errors=True)
