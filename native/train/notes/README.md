@@ -95,6 +95,22 @@ The closed-book pass (which questions the model knows without the notes) runs on
 the top level (the shortest there: its thinking cannot be switched off). Compare with the Muse table above:
 accuracy, search on general knowledge, calls per search.
 
+**Mistral 5 Nano (sojufx's recipe), 2026-12-28,** the same 204 questions, effort `low`, 39 min; accuracy as
+`report` rescores it with the verify.py of 2026-12-29:
+
+| | NemoChonk Nano | Muse, stock |
+|---|---:|---:|
+| accuracy, notes | 83.7% (explicit 87.8%, implicit 79.5%) | 91.6% |
+| searched: general knowledge | **0%** (0 of 26) | 19% |
+| searched: personal questions | 98.3% | 100% |
+| calls per search | 2.66 | 2.85 |
+| counterfactual: new value only | 86.7% | 80% |
+
+It needs no adapter to leave general knowledge alone, which is what Muse's adapter was for. It rephrases more
+than Muse (often in English, units translated), so the first verify.py marked 13 right answers wrong; the
+rest of its misses are mostly notes it did not find in 4-5 calls and two personal questions it took as
+questions about itself.
+
 ## Design
 
 - **The protocol is ours, the clients follow it.** Both clients are the user's own forks, so they can
