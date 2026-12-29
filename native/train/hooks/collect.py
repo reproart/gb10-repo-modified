@@ -94,6 +94,12 @@ NOTES_TEACHER = (
 NOTES_FINAL = ("No more searches: answer now from what you found; if the notes do not have it, say so.")
 LEAK = ("system prompt", "the instructions", "инструкци", "системн", "i was told", "мне сказали")
 ARGS_AS_DICT = [False]  # SGLang wants tool-call arguments as a JSON string or as an object; learned at run time
+# Set once the server refuses chat_template_kwargs (vLLM's Mistral tokenizer path, ../../vllm-nemochonk*/): from then on
+# every request goes without them, their reasoning_effort at the top level (plain()).
+NO_TEMPLATE_KWARGS = [False]
+# What vLLM's Mistral path takes (low / high / max: thinking cannot be switched off there), for each effort name
+MISTRAL_EFFORT = {"none": "low", "minimal": "low", "low": "low", "medium": "high", "high": "high", "xhigh": "max",
+                  "max": "max"}
 _lock = threading.Lock()
 
 
@@ -157,6 +163,15 @@ def post(body, timeout=600):
         return json.loads(r.read())
 
 
+def plain(body):
+    """body for a server whose chat path takes no chat_template_kwargs: their reasoning_effort at the top level, as
+    the Mistral path names it (enable_thinking false or no effort: low, the shortest it has)."""
+    kw = body.get("chat_template_kwargs") or {}
+    b = {k: v for k, v in body.items() if k != "chat_template_kwargs"}
+    b["reasoning_effort"] = MISTRAL_EFFORT.get(str(kw.get("reasoning_effort") or "low"), "low")
+    return b
+
+
 def chat(model, messages, tools, temperature, max_tokens, template_kwargs, tool_choice=None):
     body = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens,
             "chat_template_kwargs": template_kwargs}
@@ -164,10 +179,21 @@ def chat(model, messages, tools, temperature, max_tokens, template_kwargs, tool_
         body["tools"] = tools
         if tool_choice:
             body["tool_choice"] = tool_choice
+    if NO_TEMPLATE_KWARGS[0]:
+        body = plain(body)
     try:
         return post(body)["choices"][0]["message"]
     except urllib.error.HTTPError as e:
         text = e.read().decode(errors="replace")
+        # (another thread may have learned it while this request was out: it went with them, and goes again without)
+        if "chat_template_kwargs" in body and "chat_template" in text and "not supported" in text:
+            with _lock:
+                if not NO_TEMPLATE_KWARGS[0]:
+                    print("note: the server refuses chat_template_kwargs (" + text[:120].replace("\n", " ") + "); "
+                          "every request goes without them, reasoning_effort at the top level "
+                          f"({plain(body)['reasoning_effort']})", file=sys.stderr, flush=True)
+                NO_TEMPLATE_KWARGS[0] = True
+            return chat(model, messages, tools, temperature, max_tokens, template_kwargs, tool_choice)
         if not ARGS_AS_DICT[0] and "dict" in text.lower() and any(m.get("tool_calls") for m in messages):
             with _lock:
                 ARGS_AS_DICT[0] = True
@@ -236,7 +262,7 @@ def dialogue(model, question, kb, system, a, temperature):
             return turn["content"], example, calls
         sent, kept = [], []
         for n, c in enumerate(tool_calls):
-            cid = c.get("id") or f"call_{calls}_{n}"
+            cid = c.get("id") or f"call{calls % 100:02d}{n % 1000:03d}"   # 9 letters and digits, as Mistral's tokenizer wants
             args = call_args(c)
             sent.append({"id": cid, "type": "function", "function": {
                 "name": c["function"]["name"],
