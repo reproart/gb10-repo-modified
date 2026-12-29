@@ -113,6 +113,12 @@ than Muse (often in English, units translated). Of its 25 misses left: about 12 
 2 personal questions it took as questions about itself or its tool, a value from a neighbouring note, an
 empty answer after 5 calls. In one counterfactual it kept Cyprus's real 185 days over the note's 765.
 
+**Trying a wording before it goes into the protocol.** `eval --system-extra FILE --name NAME` adds the file's text
+after the protocol's block in every eval dialogue and writes `eval-<model>-tools-NAME.json`, so the baseline stays.
+`search-hints.md` is the first candidate: key words, the notes' own language, exact for names and codes, read the
+note when its excerpt lacks the answer, "my" questions are about the notes. Only eval takes it: the examples carry
+the protocol's own block, as the clients send it. What helps goes into `protocol.py`, Hermes and Rebox together.
+
 ## Design
 
 - **The protocol is ours, the clients follow it.** Both clients are the user's own forks, so they can
