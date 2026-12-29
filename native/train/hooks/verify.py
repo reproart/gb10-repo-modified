@@ -10,8 +10,14 @@ Text answers are also found when written another way: without spaces and
 brackets, with a decimal comma or point, any dash, "oC" for "°C"; a list
 ("v1.0, v2.0") when all of its parts are there; and an answer with two or more
 numbers by its numbers alone, when the words around them were translated
-("14 out of 32" = "14 из 32"). The answer keys of the notes questions are words
-copied from a note, and the model writes them back in its own form.
+("14 out of 32" = "14 из 32"). Units after a number are read in one form (440 Гц =
+440 Hz, 63 ГБ = 63 GB, 71.5 tokens/s = 71.5 tok/s, a 128-гигабайтная = 128 GB), an
+ordinal date as its number ("5th of June" = "5 June"), a hyphen between a word and
+the next one's letters as nothing ("fixed-point" = "fixed point", "4-gang" = "4gang").
+An answer of two or more words is also found when every one of its words is in the
+reply ("GPIO2 CMT" in "GPIO2 on the CMT2300A"), a number among them as a number.
+The answer keys of the notes questions are words copied from a note, and the model
+writes them back in its own form.
 """
 
 import re
@@ -19,9 +25,19 @@ import re
 NUM = re.compile(r"(?<![\w.])[-+]?\d(?:[\d,]|[ \u00a0\u202f](?=\d{3}))*(?:\.\d+)?(?![\w.]*\d)")
 
 
+UNITS = {"гц": "hz", "кгц": "khz", "мгц": "mhz", "ггц": "ghz", "гб": "gb", "гиб": "gib", "мб": "mb", "миб": "mib",
+         "тб": "tb", "мс": "ms", "мкс": "us", "вт": "w", "квт": "kw"}
+BYTES = {"гига": "gb", "мега": "mb", "тера": "tb"}
+
+
 def norm(text):
     t = text.lower().replace("ё", "е")
     t = re.sub(r"[`*\"'«»“”]", "", t)
+    t = re.sub(r"(\d)(?:st|nd|rd|th)\b(?:\s+of\b)?", r"\1", t)    # 5th of june = 5 june
+    t = re.sub(r"(\d)\s*-?\s*(гига|мега|тера)байтн\w*", lambda m: f"{m.group(1)} {BYTES[m.group(2)]}", t)
+    t = re.sub(r"(\d)\s*(" + "|".join(sorted(UNITS, key=len, reverse=True)) + r")(?![^\W\d_])",
+               lambda m: f"{m.group(1)} {UNITS[m.group(2)]}", t)
+    t = re.sub(r"(\d)\s*(?:tokens?|tok|токен(?:ов|а)?)\s*(?:/\s*(?:s|sec|с|сек)\b|per second\b|в секунду)", r"\1 tok/s", t)
     return re.sub(r"\s+", " ", t)
 
 
@@ -52,20 +68,35 @@ def squash(text):
     t = re.sub(r"(?<=\d)o(?=c\b)", "°", t)
     t = re.sub(r"(?<=\d),(?=\d)", ".", t)
     t = re.sub(r"[–—−]", "-", t)
+    t = re.sub(r"(?<=[^\W_])-(?=[^\W\d_])", "", t)    # fixed-point = fixed point, 4-gang = 4gang (squashed below)
     return re.sub(r"[\s()\[\]{}]", "", t)
+
+
+def _in(s, sq):
+    """s in the (squashed) reply, a number at either end of s not part of a longer one there (5 june is not in
+    15 june)."""
+    return re.search(("(?<![\\d.])" if s[0].isdigit() else "") + re.escape(s) + ("(?!\\d)" if s[-1].isdigit() else ""),
+                     sq) is not None
 
 
 def _found(a, r, sq):
     """One accepted answer (not a number, not a regex) in the reply: as written, squashed, as a list whose parts are
     all there ("v1.0, v2.0"), or by its numbers when it has two or more and the words around them may be translated
     ("14 out of 32 (44%)" = "14 из 32 (44%)")."""
-    if norm(a) in r:
+    if _in(norm(a), r):
         return True
     s = squash(a)
-    if len(s) >= 2 and s in sq:
+    if len(s) >= 2 and _in(s, sq):
         return True
     parts = [p for p in re.split(r",\s+|\s+(?:и|and)\s+", a) if p.strip()]
-    if len(parts) >= 2 and all(len(squash(p)) >= 1 and squash(p) in sq for p in parts):
+    if len(parts) >= 2 and all(len(squash(p)) >= 1 and _in(squash(p), sq) for p in parts):
+        return True
+    # every word apart, when none is a bare number ("4 gang" must stay together: 4gang)
+    na = re.sub(r"(\d) (?=(?:" + "|".join(sorted(set(UNITS.values()), key=len, reverse=True)) + r"|tok/s)\b)", r"\1",
+                norm(a))   # a number with its unit is one word: 128 gb
+    words = [w for w in (squash(w) for w in na.split()) if len(w) >= 2]
+    if len(words) >= 2 and not any(re.fullmatch(r"[-+]?\d+([.,]\d+)?", w) for w in na.split()) \
+            and all(_in(w, sq) for w in words):
         return True
     want = numbers(a)
     if len(want) >= 2:
@@ -128,6 +159,21 @@ if __name__ == "__main__":
         ("only v1.0 is there", ["v1.0, v2.0"], False),
         ("qwen4 at 35 tok/s", ["qwen4-35b"], False),
         ("8 gang gateway", ["4gang"], False),
+        # the NemoChonk eval: units, ordinal dates, hyphens, the words of an answer apart
+        ("the internet should be switched on **from 5 June**", ["5th of June"], True),
+        ("You noted **71.5 tokens/s** for decoding", ["71,5 tok/s"], True),
+        ("you used **440 Hz** as the fundamental", ["440 Гц"], True),
+        ("Частота — **438,7 Гц**.", ["438.7 Hz"], True),
+        ("a **4-gang DALI gateway**", ["4gang"], True),
+        ("с **fixed-point арифметикой**", ["fixed point"], True),
+        ("GPIO3 is connected to GPIO2 on the CMT2300A RF module", ["GPIO2 CMT"], True),
+        ("Нужна DGX Spark с 128 ГБ unified memory — версия на 64 ГБ не подойдёт", ["128-гигабайтная версия Spark"], True),
+        # and still not more than that
+        ("**64.7 tokens/s** for single-user inference", ["76.7 tok/s"], False),
+        ("an 8 gang gateway with 4 inputs", ["4 gang"], False),
+        ("the switch is on 15 June", ["5th of June"], False),
+        ("only M5Stack devices", ["M5Stack NanoC6"], False),
+        ("`tags: [\"#работа\", \"#проект\"]`", ["/s #работа проект"], False),
     ]
     bad = [(r, a, want) for r, a, want in cases if passes(r, a) != want]
     print("ok" if not bad else f"FAILED: {bad}")
