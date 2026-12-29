@@ -99,6 +99,8 @@ ARGS_AS_DICT = [False]  # SGLang wants tool-call arguments as a JSON string or a
 NO_TEMPLATE_KWARGS = [False]
 # --system-extra: text added after the protocol's system block (an eval of a candidate wording, not the protocol)
 SYSTEM_EXTRA = [""]
+# --system: a whole system block instead of the protocol's (a wording to compare with it, eval only)
+SYSTEM_OVERRIDE = [""]
 # What vLLM's Mistral path takes (low / high / max: thinking cannot be switched off there), for each effort name
 MISTRAL_EFFORT = {"none": "low", "minimal": "low", "low": "low", "medium": "high", "high": "high", "xhigh": "max",
                   "max": "max"}
@@ -145,7 +147,7 @@ class NotesBackend:
 
         self.lib = lib if lib is not None else library.Library(model=potion.load())
         self.tools = protocol.TOOLS
-        self.system = protocol.SYSTEM + (f"\n\n{SYSTEM_EXTRA[0]}" if SYSTEM_EXTRA[0] else "")
+        self.system = (SYSTEM_OVERRIDE[0] or protocol.SYSTEM) + (f"\n\n{SYSTEM_EXTRA[0]}" if SYSTEM_EXTRA[0] else "")
         self.teacher = self.system + "\n\n" + NOTES_TEACHER
         self._edited = {}
 
@@ -423,7 +425,7 @@ def report(path, top, questions):
             rescored += 1
     if rescored:
         print(f"   ({rescored} misses pass the current verify.py: counted right below)")
-    kept = ("model", "arm", "n", "system_extra", "kl_to_base", "top1_with_base", "kl_noise")
+    kept = ("model", "arm", "n", "system", "system_extra", "kl_to_base", "top1_with_base", "kl_noise")
     print_summary(summarize(recs, {k: tuple(v) if isinstance(v, list) else v
                                    for k, v in data["summary"].items() if k in kept}))
 
@@ -452,6 +454,10 @@ def load_questions(a, split):
 
 
 def run(a):
+    if a.system:
+        if a.kb != "notes" or a.cmd != "eval":
+            sys.exit("--system is for eval --kb notes (examples carry the protocol's own block, as clients send it)")
+        SYSTEM_OVERRIDE[0] = Path(a.system).read_text().strip()
     if a.system_extra:
         if a.kb != "notes" or a.cmd != "eval":
             sys.exit("--system-extra is for eval --kb notes (examples carry the protocol's own block, as clients send it)")
@@ -531,6 +537,8 @@ def run(a):
             print(f"   (no KL check: {e})")
         print()
     path = out_dir / f"eval-{slug(a.model)}-{a.arm}{'-' + a.name if a.name else ''}.json"
+    if a.system:
+        summary["system"] = Path(a.system).name
     if a.system_extra:
         summary["system_extra"] = Path(a.system_extra).name
     path.write_text(json.dumps({"summary": summary, "records": recs}, ensure_ascii=False, indent=1))
@@ -563,6 +571,7 @@ def main():
     ap.add_argument("--cf-share", type=float, default=0.3)
     ap.add_argument("--max-tokens", type=int, default=None,
                     help="per reply; default 1536, 3072 for --kb notes (a long reasoning left answers empty at 1536)")
+    ap.add_argument("--system", help="--kb notes: a file whose text replaces the protocol's system block (eval only)")
     ap.add_argument("--system-extra", help="--kb notes: a file whose text goes after the protocol's system block "
                     "(trying a wording before it goes into the protocol)")
     ap.add_argument("--name", help="eval: added to the output's name (eval-<model>-<arm>-NAME.json), so a trial keeps "
